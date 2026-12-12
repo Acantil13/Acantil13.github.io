@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Line by Line</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/favicon-32.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#14171b" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<!-- ?v= makes the browser fetch the game's own files afresh after a change (it kept an old style.css
+     once, 8 Dec 2026). Change it to today's date (plus a letter) whenever any of them change. -->
+<link rel="stylesheet" href="style.css?v=2026-12-12c">
+</head>
+<body>
+<div class="app">
+  <div class="mapwrap">
+    <div id="map" aria-label="Rail network map"></div>
+    <div class="banner" id="banner">Pick your starting station. Any one works.</div>
+    <div class="away" id="away" role="dialog" aria-labelledby="awayTitle" hidden>
+      <h3 id="awayTitle">While you were away</h3>
+      <p class="awayCoins"><span class="dot"></span><b id="awayCoins">0</b> coins</p>
+      <p id="awayText"></p>
+      <button id="awayOk">Back to it</button>
+    </div>
+    <div class="find"><ul id="found"></ul><input id="find" type="search" placeholder="Find a station" aria-label="Find a station" autocomplete="off"></div>
+  </div>
+  <aside class="panel">
+    <div>
+      <h1>Line by Line</h1>
+      <p class="sub">Own stations. Every train that stops pays you.</p>
+    </div>
+    <div class="coins"><span class="dot"></span><b id="coins">0</b><span class="sub">coins</span></div>
+    <div class="stats">
+      <div class="stat"><span>Per second</span><b id="rate">0</b></div>
+      <div class="stat"><span>Stations</span><b id="owned">0</b></div>
+      <div class="stat"><span>Next station</span><b id="next">Free</b></div>
+    </div>
+    <div class="msg" id="msg">Click any station on the map to make it your first. Gold stations are for sale.</div>
+    <div class="ups"><h2>Upgrades</h2><div id="ups"></div></div>
+    <details class="lines fold" id="linesBox" open><summary><h2>Lines</h2></summary><div class="tabs" id="ltabs" role="tablist" aria-label="Which lines to show"></div><ul id="lines"></ul></details>
+    <details class="lines fold" id="countiesBox" hidden><summary><h2>Counties <small id="countySum"></small></h2></summary><ul id="counties"></ul></details>
+    <div class="foot"><span id="src">Loading network...</span>
+      <div class="btns">
+        <button class="fbtn" id="export" title="Download your game as a small file, to keep it safe">Save to file</button>
+        <button class="fbtn" id="import" title="Carry on from a game you saved to a file">Load file</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+        <button class="reset" id="reset">Reset</button>
+      </div>
+    </div>
+  </aside>
+</div>
+<script src="app.js?v=2026-12-12c"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="track.js?v=2026-12-12c"></script>
+<script src="lines.js?v=2026-12-12c"></script>
+<script src="linelist.js?v=2026-12-12c"></script>
+<script src="gold.js?v=2026-12-12c"></script>
+<script src="search.js?v=2026-12-12c"></script>
+<script src="savefile.js?v=2026-12-12c"></script>
+<script src="milestones.js?v=2026-12-12c"></script>
+<script src="bulk.js?v=2026-12-12c"></script>
+<script src="boats.js?v=2026-12-12c"></script>
+<script src="nations.js?v=2026-12-12c"></script>
+<script src="sheet.js?v=2026-12-12c"></script>
+<script>
+(async () => {
+if(location.protocol === "file:") return; // see the note above the map library
+let DATA;
+// no-cache: always check for a newer copy (still quick when nothing changed), so map updates show up
+try { DATA = await (await fetch("data/network.json", {cache:"no-cache"})).json(); }
+catch(e){ document.getElementById("msg").textContent = "Couldn't load data/network.json. Start the local server first (see README)."; return; }
+
+// Stations: id -> [name, lat, lon, how many real train services stop there]
+const S = {}; Object.entries(DATA.stations).forEach(([id,s]) => S[id] = [s.name, s.lat, s.lon, s.services||0]);
+// Lines: stops in order, their distance along the line in metres (chainage), and the track shape (path,
+// packed into a short string, see decodePath; older maps had plain points). kind: "ferry" or "walk" (boats.js)
+const LINES = DATA.lines.map((l,li) => ({li, id:l.id, name:l.name, col:lineColour(l), col0:lineColour(l), kind:l.kind, stops:l.stops, c:l.chainage,
+  path: typeof l.path === "string" ? decodePath(l.path) : l.path}));
+// Counties and countries (England, Scotland, Wales): id -> {name, stations in it}. Each station is in
+// one of each (tools/counties.py). Own every station in one to finish it (see AREAS).
+function areasFrom(names, key){
+  const areas = {}, of = {};
+  Object.entries(names || {}).forEach(([aid,name]) => areas[aid] = {name, stations:[]});
+  Object.entries(DATA.stations).forEach(([id,s]) => { if(areas[s[key]]){ of[id] = s[key]; areas[s[key]].stations.push(id); } });
+  return {areas, of};
+}
+// Upgrades. Each costs base x mult^level. desc says what one more level adds; now(l) what you have
+// at level l. Some stop at a top level (max). Prices tuned with tools/simulate.py (see the note
+// above STATION_PRICE). Faster trains, Better away earnings and Cheaper junctions: Andy, 5 Dec 2026.
+// Faster trains stops at +50% (too fast looks silly) and is dear, so its 5 levels come spread over
+// the whole map (about 80, 130, 260, 560 and 1,400 stations in the simulator). Cheaper junctions
+// too (Andy, 6 Dec 2026: all 5 were cheap early on): about 67, 134, 289, 702 and 1,929 stations.
+const SPEED_STEP = 0.1, AWAY_SHARE_STEP = 0.1, AWAY_HOURS_STEP = 2, HUB_STEP = 0.4;
+const UPS = {
+  cars:{name:"Extra carriage", desc:"+1 coin at every stop", now:l => `+${l} now`, base:300, mult:2.8},
+  speed:{name:"Faster trains", desc:`Trains run ${SPEED_STEP*100}% faster`, now:l => `+${Math.round(SPEED_STEP*l*100)}% now`, base:150000, mult:2.2, max:5},
+  away:{name:"Better away earnings", desc:`+${AWAY_SHARE_STEP*100}% rate and +${AWAY_HOURS_STEP} h while away`,
+    now:l => `now ${Math.round(awayShare(l)*100)}% for ${awayHours(l)} h`, base:2000, mult:4, max:5},
+  hubs:{name:"Cheaper junctions", desc:"Junctions cost less", now:l => `now ${hubPrice(l).toFixed(1)}x a station`, base:50000, mult:3.2, max:5},
+  bulk:{name:"Buy along the line", desc:`+${BULK_PER_LEVEL} stations a click, ${BULK_STEP*100}% off them`, // bulk.js
+    now:l => `${BULK_PER_LEVEL*l} a click, ${Math.round(BULK_STEP*l*100)}% off`, base:100000, mult:2.6, max:8,
+    late:{from:5, base:7.5e6, mult:1.8}} // levels 6 to 8: 7.5M, 13.5M, 24.3M, spread over Europe (stations cost less there)
+};
+const ids = Object.keys(S);
+const adj = {}; ids.forEach(id => adj[id] = new Set());
+const linesOf = {}; ids.forEach(id => linesOf[id] = []);
+LINES.forEach((ln,li) => {
+  ln.pc = [0]; for(let i=1;i<ln.path.length;i++) ln.pc.push(ln.pc[i-1] + dm(ln.path[i-1], ln.path[i]));
+  ln.stops.forEach((s,i) => { linesOf[s].push(li); if(i){ const p=ln.stops[i-1]; adj[s].add(p); adj[p].add(s); } });
+});
+
+const freshLevels = () => Object.fromEntries(Object.keys(UPS).map(k => [k, 0]));
+let st = {owned:[], coins:0, lv:freshLevels(), lt:[], bought:0, earned:0};
+const SAVE_KEY = "linebyline-local"; // where the browser keeps your game
+try { const saved = JSON.parse(localStorage.getItem(SAVE_KEY)||"null"); if(saved && saved.owned) st = Object.assign(st, saved); } catch(e){}
+st.lv = {...freshLevels(), ...st.lv}; // saves from before an upgrade existed start it at level 0
+// an upgrade's top level may have come down since the save (Faster trains was 10, now 5)
+Object.entries(UPS).forEach(([k,u]) => { if(u.max) st.lv[k] = Math.min(st.lv[k], u.max); });
+let owned = new Set((st.owned||[]).filter(id => id in S));
+{ const el = document.getElementById("src"); if(el) el.textContent = DATA.meta && DATA.meta.source ? `Data: ${DATA.meta.source}` : ""; }
+
+const $ = id => document.getElementById(id);
+// Short numbers: 12.5k, 3.40M, 1.20B (billion), 7.00T (trillion). Past that, scientific (1.2e+17).
+// Each step starts just below the round number, so 999,999.9B shows as 1.00T rather than "1000.00B"
+const fmt = n => n>=999.995e12 ? n.toExponential(1) : n>=999.995e9 ? (n/1e12).toFixed(2)+"T" : n>=999.995e6 ? (n/1e9).toFixed(2)+"B" : n>=999.95e3 ? (n/1e6).toFixed(2)+"M" : n>=1e4 ? (n/1e3).toFixed(1)+"k" : Math.floor(n).toLocaleString();
+// Prices grow with the square of how many stations (or trains) you own. Your income grows about
+// in step with your network, so each new station takes a little longer than the last, with no
+// sudden wall. Once you own a few dozen (around SOFTEN), prices grow more gently, in step with what
+// you own, so the far end of a big map doesn't take for ever. Tuned with tools/simulate.py for about
+// 100 hours with the game open to own all 2,563 stations of Great Britain (91 to 105 h depending on
+// the start, counting the upgrades, county bonus and half the golden trains caught). Past Great Britain
+// stations get cheaper (see LATER_SHARE): France and Ireland then take about 47 hours more.
+const STATION_PRICE = 3, TRAIN_PRICE = 10, HUB = 3, SOFTEN = 200;
+// base x n x n while n is small; once n gets near SOFTEN it grows more gently
+const price = (base, n) => base*n*n*SOFTEN/(SOFTEN+n);
+const SPEED = 1200; // how fast trains move, in metres per second of real time
+const trainSpeed = () => SPEED*(1 + SPEED_STEP*st.lv.speed); // with the Faster trains upgrade
+// Junctions cost HUB times a station, less HUB_STEP per Cheaper junctions level, never below 1x
+const hubPrice = l => Math.max(1, HUB - HUB_STEP*l);
+// Past Great Britain's 2,563 stations, stations cost a share of the curve's price that eases from 1
+// down to LATER_SHARE (halfway LATER_RAMP stations on). Andy's pick, 11 Dec 2026: Europe in about 500
+// hours, GB's prices unchanged. Tuned with tools/simulate.py: France and Ireland take about 47 hours
+// after GB. The price dips (1.43M at 2,563, 0.69M at 3,000), then slowly grows (1.0M at 5,884).
+// For later countries, retune only past the stations on today's map, so no one's prices change.
+const LATER_FROM = 2563, LATER_SHARE = 0.27, LATER_RAMP = 100;
+const laterShare = n => n <= LATER_FROM ? 1 : LATER_SHARE + (1 - LATER_SHARE)*LATER_RAMP/(LATER_RAMP + n - LATER_FROM);
+const stationPrice = n => price(STATION_PRICE, n)*laterShare(n);
+// You own n stations: the next costs stationPrice(n) (an ordinary one; more for junctions). The first two are free.
+const stationCost = (id, n = owned.size) => n<2 ? 0 : Math.ceil(stationPrice(n)*(id && linesOf[id].length>1 ? hubPrice(st.lv.hubs) : 1));
+// You've bought b trains: the next costs price(TRAIN_PRICE, b+1). Free first trains don't count.
+const trainPrice = b => Math.ceil(price(TRAIN_PRICE, b+1));
+const trainCost = () => trainPrice(st.bought);
+const seg = li => { const ln = LINES[li], ix = ln.stops.map((s,i) => owned.has(s) ? i : -1).filter(i => i>=0); return ix.length>=2 ? {i:ix[0], j:ix[ix.length-1], k:ix.length} : null; };
+// An upgrade's next level: base x mult^level (or late.base x late.mult^(level - late.from) past late.from)
+const upCost = k => { const u = UPS[k], l = st.lv[k], late = u.late && l >= u.late.from ? u.late : null;
+  return Math.ceil(late ? late.base*late.mult**(l - late.from) : u.base*u.mult**l); };
+const upMaxed = k => UPS[k].max !== undefined && st.lv[k] >= UPS[k].max;
+// For sale: next to one of yours (any station before your first), in a country you can buy in now (nations.js)
+const buyable = id => !owned.has(id) && (owned.size===0 || [...adj[id]].some(n => owned.has(n))) && nations.open(id);
+// What a station pays each time a train stops there. Busy stations pay more: the square root of how
+// many real train services stop there (Piccadilly 56 -> 7, Stockport 35 -> 6, a quiet halt -> 1),
+// plus 1 for each Extra carriage level.
+const basePay = id => Math.max(1, Math.round(Math.sqrt(S[id][3])));
+const payAt = id => basePay(id) + st.lv.cars;
+// Finish a line (own every station on it) and its trains pay LINE_BONUS more at every stop, for good
+// (Andy, 5 Dec 2026). Tuned with tools/simulate.py: +15% makes the whole map about 10% quicker.
+const LINE_BONUS = 0.15;
+const lineBoost = ln => ln.done ? 1 + LINE_BONUS : 1;
+const bonusText = `${Math.round(LINE_BONUS*100)}%`;
+// Finish a county (own every station in it) and every station in it pays 10% more (Andy, 5 Dec 2026:
+// real county borders). Finish a country and they pay 20% more (Andy, 7 Dec 2026). England, Scotland
+// and Wales each count as a country for this, even though Great Britain is one country for moving
+// on to the next one (docs/europe-research.md). Both on top of any line bonus, and of each other.
+// box/list/sum: the panel's list for counties (see renderAreas); countries head the Lines list.
+const AREAS = {
+  county:  {...areasFrom(DATA.counties, "county"),   bonus:0.10, word:"county",  Word:"County",  box:"countiesBox",  list:"counties",  sum:"countySum"},
+  country: {...areasFrom(DATA.countries, "country"), bonus:0.20, word:"country", Word:"Country"} // shown in the Lines list (renderLines)
+}; // (county first: a "Country complete!" message then comes before the "County complete!" one)
+// pct (0.2 -> "20%") is in lines.js
+// A station's own county and country, as [kind, area] pairs
+const areasOf = id => Object.values(AREAS).map(k => [k, k.areas[k.of[id]]]).filter(([k,a]) => a);
+const areaBoost = id => areasOf(id).reduce((boost, [k,a]) => a.done ? boost*(1 + k.bonus) : boost, 1);
+// What one stop at station s pays a train on line ln, with every bonus (Bigger trains: see lines.js)
+const stopPay = (s, ln) => payAt(s)*lineBoost(ln)*areaBoost(s)*card.payBoost(ln);
+// Trains are saved against each line's id ("styal-line"), not its place in the list, so they
+// stay on the right lines when the map is rebuilt and the lines come in a different order.
+let frozen = false; // set while a loaded save file takes over, so nothing writes over it (see savefile.js)
+const save = () => { if(frozen) return; try {
+  st.owned=[...owned]; st.savedAt = Date.now(); st.mapStations = ids.length;
+  const trainsOn = {}; LINES.forEach((ln,li) => { if(st.lt[li]) trainsOn[ln.id] = st.lt[li]; });
+  localStorage.setItem(SAVE_KEY, JSON.stringify({...st, lt:undefined, trainsOn}));
+} catch(e){} };
+const say = t => { $("msg").textContent = t; };
+// Station names go into the page as text, so a name with < or & in it can't break anything
+const esc = t => t.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+// The countries you move between, one at a time (nations.js)
+const nations = Nations({DATA, ids, LINES, $, fmt, esc, st:() => st, owned:() => owned,
+  card:(title, name, text) => milestones.card(title, name, text), chooseStart:(n, name) => chooseStart(n, name)});
+
+const map = L.map("map",{zoomControl:true, zoomSnap:.25});
+// The background map: Esri's Light Gray Canvas base, a pale grey map with no place names. The plain
+// OpenStreetMap picture writes every town, road and park name, which crowded out the game's own
+// station names (Andy, 5 Dec 2026). It needs no key. (CARTO's no-names maps now need an account key.)
+// Its pictures go up to zoom 16; closer than that Leaflet stretches them.
+// The old OpenStreetMap picture, with every name on it, can still be picked in the corner of the
+// map (Andy, 5 Dec 2026). The choice is kept in its own save slot, apart from the game.
+const OSM_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const BACKGROUNDS = {
+  "Plain map": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    {maxZoom:19, maxNativeZoom:16, attribution:`Tiles &copy; <a href="https://www.esri.com">Esri</a>. Sources: Esri, HERE, Garmin, ${OSM_CREDIT}`}),
+  "Detailed map": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19, attribution:OSM_CREDIT})
+};
+const MAP_KEY = "linebyline-background";
+let background = "Plain map";
+try { if(BACKGROUNDS[localStorage.getItem(MAP_KEY)]) background = localStorage.getItem(MAP_KEY); } catch(e){}
+BACKGROUNDS[background].addTo(map);
+L.control.layers(BACKGROUNDS, null, {position:"topright", collapsed:false}).addTo(map);
+map.on("baselayerchange", e => { try { localStorage.setItem(MAP_KEY, e.name); } catch(err){} });
+const bounds = L.latLngBounds(ids.map(id => [S[id][1],S[id][2]]));
+// Camera: before the first pick, show the whole region. When the game opens, frame your stations
+// plus the ones for sale next to them. Buying a station doesn't move the map: on a big network
+// flying out after every purchase got in the way (Andy, 5 Dec 2026).
+const VIEW = {padding:[40,40], maxZoom:13};
+const homeBounds = () => L.latLngBounds((owned.size ? ids.filter(id => owned.has(id) || buyable(id)) : nations.startStations()).map(id => [S[id][1],S[id][2]]));
+map.fitBounds(homeBounds(), VIEW);
+const crowded = ids.length > 40;
+// How much the map shows as you zoom out on a busy map (Andy, 5 Dec 2026):
+//   zoom 11 and in: everything
+//   below 11 ("zlo"): no names; hover over a station for its name and price (see LABEL_ZOOM)
+//   below FAR_ZOOM ("zfar"): just the lines. No labels, no trains or coin pop-ups, thinner track,
+//   small station dots. Trains still run and earn, they just aren't drawn.
+const FAR_ZOOM = 10;
+let far = false;
+// Sets the map's zoom classes. Says true if it just went in or out of "far", which needs the
+// station dots redrawing.
+function zcls(){
+  const z = map.getZoom(), c = map.getContainer(), nowFar = crowded && z < FAR_ZOOM;
+  c.classList.toggle("zlo", crowded && z < 11);
+  c.classList.toggle("zfar", nowFar);
+  const changed = nowFar !== far;
+  far = nowFar;
+  return changed;
+}
+zcls();
+const PICK_ZOOM = 9; // before the first pick, stations are small dots when zoomed out further than this
+map.on("zoomend", () => { if(zcls() || owned.size===0) refreshMap(); });
+
+// Map layers, bottom to top: the gold flash along a line (lines.js), then one canvas with the track
+// (dashed for track you can see, solid for track you own) and the station dots on top of it, the
+// gold pulse round stations for sale, then the trains.
+// Track and dots are painted on a canvas, a single picture, rather than as thousands of separate
+// shapes on the page: quicker to pan and zoom. They share one canvas because the top canvas takes
+// every click, so a second one under it would never hear about its own. Things that change every
+// moment (trains, pulse) get layers of their own, so the canvas isn't repainted every frame.
+// The flash sits under the canvas, which is see-through where nothing is drawn, so it glows either
+// side of the line.
+map.createPane("flash").style.zIndex = 385;
+map.createPane("track").style.zIndex = 390;
+map.createPane("pulse").style.zIndex = 420;
+map.createPane("trains").style.zIndex = 450;
+const mapDraw = L.canvas({pane:"track"}), flashDraw = L.svg({pane:"flash"}), pulseDraw = L.svg({pane:"pulse"}), trainDraw = L.canvas({pane:"trains"});
+const pulseLayer = L.layerGroup().addTo(map);
+// How wide the track is drawn, normally and zoomed far out (just the lines, see FAR_ZOOM):
+// "seen" is dashed track to a station you can see, "edge" the white edge under track you own,
+// "own" the line's colour on top of it.
+const TRACK = {seen:[4,2], edge:[11,5], own:[6,3]};
+const width = kind => TRACK[kind][far ? 1 : 0];
+
+// Hovering over a line on the map shows its name (Andy, 5 Dec 2026). One shared label follows the
+// mouse, rather than one label per stretch of track (there are thousands). Clicking it opens its
+// card (Andy, 7 Dec 2026).
+const lineTip = L.tooltip({direction:"top", offset:[0,-10], className:"lntip"});
+function nameOnHover(layer, ln){
+  layer.on("mouseover", e => map.openTooltip(lineTip.setContent(esc(ln.name)), e.latlng));
+  layer.on("mousemove", e => lineTip.setLatLng(e.latlng));
+  layer.on("mouseout", () => map.closeTooltip(lineTip));
+  layer.on("click", e => { map.closeTooltip(lineTip); card.clickLine(ln.li, e.latlng); });
+}
+
+// The card that pops up when you click a line (lines.js). It gets what it needs from the game here;
+// the arrows look things up when they're used, so they always see the game as it is then.
+const card = LineCard({map, LINES, $, VIEW, flashDraw, bonusText, fmt, esc, say, save, seg, slice,
+  st:() => st, owned:() => owned, trains:() => trains, visible:id => visible(id), trainCost:() => trainCost(),
+  buyTrain:li => buyTrain(li), stationPrice:() => stationPrice(Math.max(2, owned.size)),
+  incomeRate:ln => incomeRate(ln), renderSide:() => renderSide(),
+  lineShown:li => lineShown(li),
+  nearStation:(at, px) => { const p = map.latLngToContainerPoint(at); // is a station you can see this close?
+    return Object.keys(mk).some(id => map.latLngToContainerPoint([S[id][1],S[id][2]]).distanceTo(p) < px); },
+  ownedTrackOf:ln => Object.keys(ownedTrack).filter(key => key.startsWith(ln.li+"|")).map(key => ownedTrack[key][1])});
+
+// Only what you can see is put on the map: the stations you own and the ones next to them, and the
+// track to them. The rest of the network isn't drawn at all until you reach it (fog of war), so a
+// huge map costs no more than the part you've seen. refreshMap adds and takes away pieces.
+LINES.forEach(ln => ln.segs = ln.stops.map(() => null)); // dashed track to stations you can see
+const revealed = li => LINES[li].stops.some(s => owned.has(s));
+// (before your first station: every station in the country you're starting in, see nations.js)
+const visible = id => owned.size===0 ? nations.inStart(id) : owned.has(id) || [...adj[id]].some(n => owned.has(n));
+const ownedTrack = {}; // "line number|stop number" -> the two lines drawn for an owned stretch between two stations
+const mk = {}; // station id -> its dot, for the stations you can see
+
+function addStation(id){
+  const m = L.circleMarker([S[id][1],S[id][2]],{radius:5, weight:2, renderer:mapDraw}).addTo(map);
+  m.on("click", () => clickStation(id));
+  // Hovering over a station shows its label with its price, whatever the zoom (see the .hov CSS)
+  m.on("mouseover", () => hoverLabel(id, true));
+  m.on("mouseout", () => { if(tapped !== id) hoverLabel(id, false); });
+  mk[id] = m;
+}
+function removeStation(id){ map.removeLayer(mk[id]); delete mk[id]; }
+
+// Station names. A label is only made for a station on screen, zoomed in to 11 or closer (further
+// out names are hidden anyway, see "zlo"), and for the one under the mouse or tapped. Thousands of
+// labels on the page made the game slow to open and to zoom.
+const LABEL_ZOOM = 11, LABEL_MARGIN = .2; // labels just off the edge too, so panning shows them at once
+let hovered = null;
+function wantsLabel(id, view){
+  return id === hovered || id === tapped || ((!crowded || map.getZoom() >= LABEL_ZOOM) && view.contains([S[id][1],S[id][2]]));
+}
+// A station's label: its name, and if it's for sale its price and what it pays (CSS only shows
+// those while you hover over it), and "junction" if it leads to a line you haven't found yet
+function labelText(id){
+  const b = buyable(id), hub = linesOf[id].length>1, name = esc(S[id][0]);
+  const jn = owned.size && hub && linesOf[id].some(li => !revealed(li)) ? `<span class="jn">junction</span>` : "";
+  const pays = basePay(id) > 1 ? `<small class="pays">pays ${basePay(id)}</small>` : "";
+  // over a border you can't cross yet: what's left to do first, shown on hover (nations.js)
+  const lock = !b && !owned.has(id) && owned.size && !nations.open(id) ? `<small class="lock">${esc(nations.lockText(id))}</small>` : "";
+  return (b && owned.size>=2 ? `${name}<b>${fmt(stationCost(id))}</b>${pays}` : name) + jn + lock;
+}
+// Bring one station's label up to date, if it has one. Leaflet's own setTooltipContent measures the
+// label again and moves it, which is slow done hundreds of times. Labels sit to the right of their
+// station and only their text changes (never their height), so the text goes straight in.
+function updateLabel(id){
+  const m = mk[id], tip = m && m.getTooltip(); if(!tip) return;
+  const html = labelText(id), el = tip.getElement();
+  if(m._label !== html){ m._label = html; tip._content = html; if(el) el.innerHTML = html; }
+  if(el){ el.classList.toggle("locked", !owned.has(id) && !buyable(id)); el.classList.toggle("hov", id === hovered || id === tapped); }
+}
+// Make (or take away) one station's label, depending on whether it's wanted now
+function labelFor(id, view){
+  const m = mk[id], has = !!m.getTooltip(), want = wantsLabel(id, view);
+  if(want && !has){ m._label = labelText(id); m.bindTooltip(m._label,{permanent:true, direction:"right", offset:[8,0], className:"lbl"}); updateLabel(id); }
+  else if(!want && has) m.unbindTooltip();
+}
+// Every label: after a purchase, and when the map has moved or zoomed
+function syncLabels(){ const view = map.getBounds().pad(LABEL_MARGIN); Object.keys(mk).forEach(id => labelFor(id, view)); }
+map.on("moveend", syncLabels);
+// Show or hide a station's label with its price (also used for the first tap on a touch screen)
+function hoverLabel(id, on){
+  if(on) hovered = id; else if(hovered === id) hovered = null;
+  if(mk[id]){ labelFor(id, map.getBounds().pad(LABEL_MARGIN)); updateLabel(id); }
+}
+
+// Bring the map up to date after a purchase (and after zooming in or out of "far"). Only what
+// changed is touched: redoing every station and its label each time took seconds on the Great
+// Britain map.
+function refreshMap(){
+  pulseLayer.clearLayers();
+  let newTrack = false;
+  LINES.forEach((ln,li) => ln.stops.forEach((s,i) => {
+    if(!i) return;
+    const key = li+"|"+i, a = ln.stops[i-1], on = owned.has(s) && owned.has(a), seen = owned.has(a) || owned.has(s);
+    if(on && !ownedTrack[key]){
+      const shape = slice(ln, ln.c[i-1], ln.c[i]);
+      // A white edge under the line's colour
+      ownedTrack[key] = [L.polyline(shape,{color:"#ffffff", weight:width("edge"), opacity:1, interactive:false, renderer:mapDraw}).addTo(map),
+                         L.polyline(shape,{color:ln.col, weight:width("own"), opacity:1, renderer:mapDraw, ...kindDash(ln.kind)}).addTo(map)]; // ferries and walks dashed (boats.js)
+      nameOnHover(ownedTrack[key][1], ln); newTrack = true;
+    } else if(!on && ownedTrack[key]){ ownedTrack[key].forEach(l => map.removeLayer(l)); delete ownedTrack[key]; }
+    else if(on && ownedTrack[key][0].options.weight !== width("edge")){
+      ownedTrack[key][0].setStyle({weight:width("edge")}); ownedTrack[key][1].setStyle({weight:width("own")}); }
+    if(seen && !ln.segs[i]){
+      ln.segs[i] = L.polyline(slice(ln, ln.c[i-1], ln.c[i]),{color:ln.col, weight:width("seen"), opacity:.6, dashArray:"2 8", renderer:mapDraw}).addTo(map);
+      nameOnHover(ln.segs[i], ln); newTrack = true;
+    } else if(!seen && ln.segs[i]){ map.removeLayer(ln.segs[i]); ln.segs[i] = null; }
+    else if(seen && ln.segs[i].options.weight !== width("seen")) ln.segs[i].setStyle({weight:width("seen")});
+  }));
+  let newDots = false;
+  const dots = (owned.size===0 && map.getZoom() < PICK_ZOOM) || far;
+  ids.forEach(id => {
+    if(!visible(id)){ if(mk[id]) removeStation(id); return; }
+    if(!mk[id]){ addStation(id); newDots = true; }
+    const m = mk[id], own = owned.has(id), b = buyable(id), col = LINES[linesOf[id].find(li => !LINES[li].kind) ?? linesOf[id][0]].col; // its first line that isn't a ferry
+    const hub = linesOf[id].length>1;
+    const look = own ? {radius:hub?9:7, color:"#fff", fillColor:col, fillOpacity:1, weight:hub?3:2}
+      : b ? {radius:8, color:"#7a5a00", fillColor:"#f2b705", fillOpacity:1, weight:2}
+      : {radius:hub?5:4, color:"#8890a0", fillColor:"#8890a0", fillOpacity:.5, weight:1};
+    // Before the first pick, zoomed out over the whole map, stations are small dots (big gold circles
+    // would run into one blob). Same when zoomed far out, where it's just the lines; there,
+    // stations for sale are a little bigger, so they're easy to hover over for their price.
+    if(dots){ look.radius = b && owned.size ? 5 : 3; look.weight = 1; }
+    const lookKey = JSON.stringify(look);
+    if(m._look !== lookKey){ m._look = lookKey; m.setStyle(look); if(own) m.bringToFront(); } // yours on top of the dots around them
+    // Stations for sale next to yours pulse. Not before the first pick: every station is for sale
+    // then, and thousands pulsing at once slows the game down.
+    if(b && owned.size>0) L.circleMarker([S[id][1],S[id][2]],{radius:8, color:"#7a5a00", weight:2, fill:false, interactive:false, className:"pulse", renderer:pulseDraw, pane:"pulse"}).addTo(pulseLayer);
+    updateLabel(id);
+  });
+  // New track and new dots are painted on top of what's there, so put the stations back on top of
+  // the track, and yours on top of the dots around them
+  if(newTrack || newDots){ const dotIds = Object.keys(mk); dotIds.forEach(id => { if(!owned.has(id)) mk[id].bringToFront(); });
+    dotIds.forEach(id => { if(owned.has(id)) mk[id].bringToFront(); }); }
+  syncLabels();
+}
+
+const NO_HOVER = matchMedia("(hover: none)").matches; // a touch screen with no mouse
+let tapped = null; // on a touch screen: the station tapped once, waiting for a second tap to buy
+function clickStation(id){
+  const name = S[id][0];
+  if(!visible(id)) return;
+  if(owned.has(id)){
+    const ls = linesOf[id].map(i => LINES[i].name).join(" and ");
+    say(`${name} is yours. It sits on the ${ls}, and pays ${payAt(id)} per train that stops.`); return;
+  }
+  if(!buyable(id)){ say(!owned.size ? "Pick a country to start in first." : !nations.open(id) ? `${name}: ${nations.lockText(id)}` : `${name} isn't next to any of your stations yet.`); return; }
+  const cost = stationCost(id);
+  // On a phone or tablet there's no hovering to see a price, so the first tap shows it and a
+  // second tap on the same station buys it (Andy, 5 Dec 2026)
+  if(NO_HOVER && owned.size >= 2 && tapped !== id){
+    const was = tapped; tapped = id; // change it first: a label stays picked out while its station is "tapped"
+    if(was) hoverLabel(was, false);
+    hoverLabel(id, true);
+    say(`${name} costs ${fmt(cost)} and pays ${payAt(id)} per train. Tap it again to buy it.`); return;
+  }
+  if(tapped){ const was = tapped; tapped = null; hoverLabel(was, false); }
+  if(st.coins < cost){ say(`${name} costs ${fmt(cost)} and would pay ${payAt(id)} per train. You need ${fmt(cost-st.coins)} more coins.`); return; }
+  const buy = bulk.run(id); // with the Buy along the line upgrade, the stations after it too (bulk.js)
+  const nationsDone = nations.doneNow(); // to spot a whole country just finished (nations.js)
+  st.coins -= buy.cost; buy.stops.forEach(s => owned.add(s));
+  const before = new Set(); LINES.forEach((ln,i) => { if(ln.stops.some(s => owned.has(s) && !buy.stops.includes(s))) before.add(i); });
+  const fresh = linesOf[id].filter(i => !before.has(i));
+  const hadTrain = linesOf[id].map(i => st.lt[i]||0);
+  const wasDone = linesOf[id].map(i => LINES[i].done);
+  // the counties and countries it touches that aren't finished yet, each once (the rest of a run is on id's lines)
+  const unfinished = [...new Map(buy.stops.flatMap(areasOf).filter(([k,a]) => !a.done).map(p => [p[1], p])).values()];
+  buildTrains();
+  const finished = linesOf[id].filter((i,k) => LINES[i].done && !wasDone[k]);
+  if(owned.size===1){ say(`${name} is your first station. Now pick a neighbour, and your first train will run between the two.`); $("banner").textContent = "Now pick a neighbouring station."; }
+  else if(owned.size===2){ say(`Your first train is running between ${S[[...owned][0]][0]} and ${name}. Every stop pays coins, and busy stations pay more. Buy more stations to make room for more trains.`); $("banner").style.display="none"; }
+  else if(buy.stops.length>1) say(`Bought ${name} and ${buy.stops.length-1} more along the ${LINES[buy.li].name}, as far as ${S[buy.stops.at(-1)][0]}, for ${fmt(buy.cost)} (${pct(buy.off)} off).`
+    + (fresh.length ? ` ${name} is a junction: you've discovered the ${fresh.map(i=>LINES[i].name).join(" and ")}.` : ""));
+  else if(linesOf[id].length>1 && fresh.length) say(`${name} is a junction. You've discovered the ${fresh.map(i=>LINES[i].name).join(" and ")}. Buy one more station along it and it gets a free train.`);
+  else { const nl = linesOf[id].find((i,k) => !hadTrain[k] && st.lt[i]), ol = linesOf[id].find(i => seg(i));
+    say(nl!==undefined ? `Bought ${name}. The ${LINES[nl].name} is running, with its first train free.` : `Bought ${name} for ${fmt(cost)}. It pays ${payAt(id)} per train. There's room for another train on the ${LINES[ol].name}.`); }
+  // A new separate stretch of a line you already run starts without a train: say so
+  const idle = linesOf[id].find(li => { const ln = LINES[li], k = ln.stops.indexOf(id), c = ln.c[k];
+    const onStretch = owned.has(ln.stops[k-1]) || owned.has(ln.stops[k+1]);
+    return onStretch && !trains.some(t => t.ln===ln && c>=t.a-1 && c<=t.b+1); });
+  if(idle!==undefined) say(`${$("msg").textContent} This bit of the ${LINES[idle].name} has no train yet: add one in the Lines panel.`);
+  unfinished.forEach(([k,a]) => { if(!a.done) return; milestones.show(k, a); // a pop-up too, so it isn't missed (milestones.js)
+    say(`${k.Word} complete! You own every station in ${a.name}, so they all pay ${pct(k.bonus)} more. ${$("msg").textContent}`); });
+  if(finished.length) say(`Line complete! Every train on the ${finished.map(i => LINES[i].name).join(" and ")} now earns ${bonusText} more. ${$("msg").textContent}`);
+  const whole = nations.celebrate(nationsDone); // its card goes over any other country's card
+  if(whole) say(`${whole} ${$("msg").textContent}`);
+  save(); refreshMap(); renderSide();
+}
+
+// The Lines list (linelist.js)
+const milestones = Milestones({$, fmt, esc});
+const bulk = BulkBuy({LINES, linesOf, $, stationCost, owned:() => owned, open:id => nations.open(id), level:() => st.lv.bulk, coins:() => st.coins, // Buy along the line
+  pick:() => st.bulkPick, setPick:n => { st.bulkPick = n; save(); }}); // county and country pop-ups (milestones.js)
+const lineList = LineList({LINES, $, bonusText, fmt, esc, countries:AREAS.country, st:() => st, owned:() => owned,
+  seg, revealed:li => revealed(li), trainCost:() => trainCost(), shownLine:() => card.shown()});
+function renderSide(){
+  bulk.refresh(); // the how-many picker on the map (bulk.js)
+  $("ups").innerHTML = Object.keys(UPS).map(k => `<button class="up" data-k="${k}"><span>${UPS[k].name} <small>${UPS[k].desc} (level ${st.lv[k]}${UPS[k].max ? ` of ${UPS[k].max}` : ""}${st.lv[k] || k==="away" || k==="hubs" ? `, ${UPS[k].now(st.lv[k])}` : ""})</small></span><span class="cost">${upMaxed(k) ? "Max" : fmt(upCost(k))}</span></button>`).join("");
+  const hidden = LINES.filter((ln,li) => !revealed(li)).length;
+  // Two tabs: lines you're still building, and finished ones (see LINE_BONUS)
+  const open = LINES.filter((ln,li) => revealed(li) && !ln.done).length, finished = LINES.filter(ln => ln.done).length;
+  const tab = (key, label, n) => `<button role="tab" data-tab="${key}" aria-selected="${linesTab===key}">${label} (${n})</button>`;
+  $("ltabs").innerHTML = tab("open", "In progress", open) + tab("done", "Complete", finished);
+  const showDone = linesTab === "done";
+  $("lines").innerHTML = lineList.render(showDone) // in a dropdown for each country (linelist.js)
+    + (!showDone && hidden ? `<li class="undisc">${hidden} more line${hidden>1?"s":""} to discover. Look for junctions.</li>` : "")
+    + (showDone && !finished ? `<li class="undisc">No finished lines yet. Own every station on a line to finish it: its trains then earn ${bonusText} more.</li>` : "");
+  renderAreas(AREAS.county);
+  tickUI();
+  card.refresh();
+}
+// The Counties list: every county you own a station in, finished ones first, then the
+// closest to finishing. Click one to see it on the map.
+function renderAreas(k){
+  const started = Object.entries(k.areas).map(([aid,a]) => ({aid, a, mine:a.stations.filter(s => owned.has(s)).length}))
+    .filter(x => x.mine > 0)
+    .sort((x,y) => (y.a.done - x.a.done) || (y.mine/y.a.stations.length - x.mine/x.a.stations.length) || x.a.name.localeCompare(y.a.name));
+  $(k.box).hidden = !Object.keys(k.areas).length || !owned.size;
+  $(k.sum).textContent = `(${started.length} started, ${started.filter(x => x.a.done).length} complete)`;
+  $(k.list).innerHTML = started.map(({aid,a,mine}) => `<li class="row" data-area="${aid}" title="Show it on the map"><span class="ln">${esc(a.name)}`
+    + (a.done ? `<span class="done">&#9733; Complete, +${pct(k.bonus)}</span>` : "")
+    + `<small>${mine} of ${a.stations.length} stations</small><span class="bar"><span style="width:${Math.round(100*mine/a.stations.length)}%"></span></span></span></li>`).join("")
+    + `<li class="undisc">Own every station in a ${k.word} and they all pay ${pct(k.bonus)} more.</li>`;
+}
+const AREA_FLY_SECONDS = .8;
+[AREAS.county].forEach(k => $(k.list).addEventListener("click", e => {
+  const row = e.target.closest("li[data-area]"); if(!row) return;
+  const a = k.areas[row.dataset.area];
+  map.flyToBounds(L.latLngBounds(a.stations.map(s => [S[s][1],S[s][2]])), {...VIEW, duration:AREA_FLY_SECONDS});
+  say(`${a.name}: you own ${a.stations.filter(s => owned.has(s)).length} of its ${a.stations.length} stations.`);
+}));
+// Once the panel is scrolled and the coins are pinned to its top, a thin line under them marks
+// where the scrolling part starts
+const panel = document.querySelector(".panel"), coinsRow = document.querySelector(".coins");
+panel.addEventListener("scroll", () => coinsRow.classList.toggle("stuck",
+  panel.scrollTop > 0 && coinsRow.getBoundingClientRect().top <= panel.getBoundingClientRect().top + 1));
+let linesTab = "open"; // which Lines tab is showing: "open" (in progress) or "done" (complete)
+$("ltabs").addEventListener("click", e => {
+  const b = e.target.closest("button[data-tab]"); if(!b) return;
+  linesTab = b.dataset.tab; renderSide();
+});
+$("lines").addEventListener("click", e => {
+  const b = e.target.closest(".addt");
+  if(b) buyTrain(+b.dataset.li);
+  else { const row = e.target.closest("li.row"); if(row) card.showLine(+row.dataset.li); } // see lines.js
+});
+// A line's card opened (li) or closed (-1): pick the line out in the Lines panel, on the right
+// tab and scrolled into view, while its card is open (Andy, 7 Dec 2026)
+function lineShown(li){
+  if(li >= 0){ linesTab = LINES[li].done ? "done" : "open"; lineList.reveal(li); }
+  renderSide();
+  const row = li >= 0 && $("lines").querySelector(`li.row[data-li="${li}"]`);
+  if(row) row.scrollIntoView({block:"nearest", behavior:"smooth"});
+}
+// One more train on line li, if it has room and you can afford it (the Lines panel and line card)
+function buyTrain(li){
+  const sg = seg(li), c = trainCost();
+  if(!sg || st.lt[li] >= sg.k-1 || st.coins < c) return;
+  st.coins -= c; st.lt[li]++; st.bought++;
+  buildTrains(); say(`New train on the ${LINES[li].name}. It now runs ${st.lt[li]}.`);
+  save(); renderSide();
+}
+$("ups").addEventListener("click", e => {
+  const b = e.target.closest(".up"); if(!b) return;
+  const k = b.dataset.k, c = upCost(k);
+  if(upMaxed(k) || st.coins < c) return;
+  st.coins -= c; st.lv[k]++;
+  say(`${UPS[k].name} upgraded to level ${st.lv[k]} (${UPS[k].now(st.lv[k])}).`);
+  save(); renderSide();
+  if(k === "hubs") refreshMap(); // junction prices on the map change
+});
+
+let trains = [];
+function buildTrains(){
+  LINES.forEach(ln => ln.done = ln.stops.every(s => owned.has(s))); // finished lines (see LINE_BONUS)
+  Object.values(AREAS).forEach(k => Object.values(k.areas).forEach(a => a.done = a.stations.every(s => owned.has(s)))); // counties and countries
+  const old = trains; trains = [];
+  LINES.forEach((ln,li) => {
+    // Find each stretch of owned stations next to each other on this line
+    const stretches = [];
+    let i = 0;
+    while(i < ln.stops.length){
+      if(!owned.has(ln.stops[i])){ i++; continue; }
+      let j = i; while(j+1 < ln.stops.length && owned.has(ln.stops[j+1])) j++;
+      if(j > i) stretches.push([i,j]);
+      i = j+1;
+    }
+    if(!stretches.length) return;
+    // A line's first train is free. This only happens once the line has a stretch to run on,
+    // and clickStation's "first train free" message relies on that.
+    if(!st.lt[li]) st.lt[li] = 1;
+    // On the real map you can own two separate bits of one line (reached through different
+    // junctions). The line's trains are shared out between them: stretches that already had a
+    // train go first (so buying elsewhere never takes a train away), then the longest.
+    const share = stretches.map(() => 0);
+    const hadTrain = ([i,j]) => old.some(t => t.ln===ln && t.p>=ln.c[i]-1 && t.p<=ln.c[j]+1) ? 1 : 0;
+    const length = ([i,j]) => ln.c[j]-ln.c[i];
+    const order = stretches.map((s,k) => k).sort((x,y) => (hadTrain(stretches[y]) - hadTrain(stretches[x])) || (length(stretches[y]) - length(stretches[x])));
+    for(let t = 0; t < st.lt[li]; t++) share[order[t % order.length]]++;
+    stretches.forEach(([i,j], k) => {
+      const a = ln.c[i], b = ln.c[j], n = share[k];
+      const keep = old.filter(t => t.ln===ln && !t.used && t.p>=a-1 && t.p<=b+1).slice(0,n);
+      keep.forEach(t => { t.used = true; t.a = a; t.b = b; });
+      const len = b-a, cyc = 2*len;
+      const phases = keep.map(t => t.dir>0 ? t.p-a : cyc-(t.p-a));
+      while(keep.length < n){
+        let d = 0;
+        if(phases.length){
+          const ph = [...phases].sort((x,y) => x-y);
+          let best = -1;
+          ph.forEach((x,q) => { const nx = q+1<ph.length ? ph[q+1] : ph[0]+cyc, gap = nx-x; if(gap > best){ best = gap; d = (x+gap/2)%cyc; } });
+        }
+        phases.push(d);
+        const p = d<len ? a+d : a+cyc-d;
+        // a boat or a walker on a ferry or walk (boats.js), a dot for a train
+        const m = (kindMarker(ln.kind, posAt(ln,p)) || L.circleMarker(posAt(ln,p),{radius:4.5,color:"#fff",weight:2,fillColor:ln.col,fillOpacity:1,interactive:false,renderer:trainDraw,pane:"trains"})).addTo(map);
+        keep.push({ln, a, b, p, dir: d<len?1:-1, m});
+      }
+      keep.forEach(t => trains.push(t));
+    });
+  });
+  old.forEach(t => { if(!t.used) map.removeLayer(t.m); delete t.used; });
+}
+
+// "+5" pops up over a station when a train pays there. Only for stations on screen, and only so
+// many at once: on a big network hundreds of them floating up at the same time slowed the game down.
+// Each station shows at most one every POP_EVERY_MS, adding up what it earned in between ("+24"
+// rather than eight "+3"s), and no more than MAX_POPS at once (Andy, 5 Dec 2026: busy areas were
+// a blizzard of numbers).
+const MAX_POPS = 12, POP_EVERY_MS = 3000;
+const lastPop = {}, pending = {}, recent = [];
+let pops = 0, onScreen = null; // onScreen: the map's view, worked out once a frame (see frame)
+function earn(id, v, now, ln){
+  st.coins += v; st.earned += v; recent.push([now,v]); card.addEarned(ln, v);
+  pending[id] = (pending[id]||0) + v;
+  if(now-(lastPop[id]||0) < POP_EVERY_MS) return;
+  const sum = pending[id]; pending[id] = 0; lastPop[id] = now;
+  if(far || pops >= MAX_POPS || !onScreen || !onScreen.contains([S[id][1],S[id][2]])) return;
+  pops++;
+  const shown = Number.isInteger(sum) || sum >= 10 ? Math.round(sum) : sum.toFixed(1); // bonuses make fractions: "+2.3"
+  const pm = L.marker([S[id][1],S[id][2]],{interactive:false, icon:L.divIcon({className:"pop", html:"+"+shown, iconSize:[40,16], iconAnchor:[20,24]})}).addTo(map);
+  setTimeout(() => { map.removeLayer(pm); pops--; }, 900);
+}
+function hits(ln,a,b,fwd,now){
+  ln.stops.forEach((s,i) => { const c = ln.c[i]; if((fwd ? c>a && c<=b : c>=a && c<b) && owned.has(s)) earn(s,stopPay(s,ln),now,ln); });
+}
+function advance(t,delta,now){
+  let guard = 0;
+  while(delta > 1e-9 && guard++ < 8){
+    if(t.dir > 0){ const step = Math.min(delta, t.b-t.p), np = t.p+step; hits(t.ln,t.p,np,true,now); t.p = np; delta -= step; if(t.p >= t.b-1e-6){ t.p = t.b; t.dir = -1; } }
+    else { const step = Math.min(delta, t.p-t.a), np = t.p-step; hits(t.ln,np,t.p,false,now); t.p = np; delta -= step; if(t.p <= t.a+1e-6){ t.p = t.a; t.dir = 1; } }
+  }
+}
+
+function headway(){
+  const groups = new Map();
+  // Space out trains that share a stretch (one line can have more than one stretch)
+  trains.forEach(t => { const key = t.ln.name+"|"+t.a; if(!groups.has(key)) groups.set(key, []); groups.get(key).push(t); });
+  groups.forEach(g => {
+    const cyc = 2*(g[0].b-g[0].a);
+    if(g.length < 2 || cyc <= 0){ g.forEach(t => t.f = 1); return; }
+    g.forEach(t => t.ph = t.dir>0 ? t.p-t.a : cyc-(t.p-t.a));
+    const s = [...g].sort((x,y) => x.ph-y.ph), target = cyc/g.length;
+    s.forEach((t,k) => { const gap = k+1 < s.length ? s[k+1].ph - t.ph : s[0].ph + cyc - t.ph; t.f = Math.max(.5, Math.min(1.5, 1 + .8*(gap-target)/target)); });
+  });
+}
+
+function tickUI(){
+  const now = performance.now();
+  while(recent.length && now-recent[0][0] > 10000) recent.shift();
+  const span = Math.min(10, Math.max(1,(now-t0)/1000));
+  $("coins").textContent = fmt(st.coins);
+  $("rate").textContent = (recent.reduce((a,r)=>a+r[1],0)/span).toFixed(1);
+  $("owned").innerHTML = `${fmt(owned.size)}<small>of ${fmt(ids.length)}</small>`;
+  $("next").textContent = owned.size>=2 ? fmt(stationCost()) : "Free";
+  document.querySelectorAll(".up").forEach(b => b.disabled = upMaxed(b.dataset.k) || st.coins < upCost(b.dataset.k));
+  document.querySelectorAll(".addt").forEach(b => b.disabled = st.coins < trainCost());
+}
+
+// ---- Earning while away ----
+// While the game is closed (or the tab is hidden, when the browser pauses it) trains earn
+// at half their normal rate, for up to 8 hours. The Better away earnings upgrade raises both.
+const AWAY_SHARE = 0.5, AWAY_MAX_HOURS = 8, AWAY_MIN_SECONDS = 60;
+function awayShare(l){ return Math.min(1, AWAY_SHARE + AWAY_SHARE_STEP*l); }
+function awayHours(l){ return AWAY_MAX_HOURS + AWAY_HOURS_STEP*l; }
+// Coins per second all your trains make. A train runs up and down its stretch at trainSpeed()
+// metres a second. On each round trip it stops twice at stations in the middle and once at each
+// end. Finished lines, counties and countries pay more (see stopPay). Give it a line for just that line's coins.
+function incomeRate(line){
+  let total = 0;
+  trains.forEach(t => {
+    if(line && t.ln !== line) return;
+    const roundTrip = 2*(t.b-t.a)/(trainSpeed()*card.speedBoost(t.ln));
+    if(roundTrip <= 0) return;
+    let perTrip = 0;
+    t.ln.stops.forEach((s,i) => { const c = t.ln.c[i];
+      if(owned.has(s) && c >= t.a-1 && c <= t.b+1) perTrip += stopPay(s, t.ln) * (c <= t.a+1 || c >= t.b-1 ? 1 : 2); });
+    total += perTrip/roundTrip;
+  });
+  return total;
+}
+// "2 h 15 min", "45 min"
+const duration = s => { const h = Math.floor(s/3600), m = Math.floor(s%3600/60); return h ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`; };
+// Pay out for time away. Returns the message to show, or "" if there's nothing to say.
+function welcomeBack(seconds){
+  if(!(seconds >= AWAY_MIN_SECONDS) || owned.size < 2) return "";
+  const hours = awayHours(st.lv.away), share = awayShare(st.lv.away);
+  const counted = Math.min(seconds, hours*3600);
+  const coins = Math.floor(incomeRate() * share * counted);
+  if(coins < 1) return "";
+  st.coins += coins; st.earned += coins;
+  if(card.counting(st.savedAt)) LINES.forEach(ln => { const r = incomeRate(ln); if(r > 0) card.addEarned(ln, r * share * counted); }); // each line's part
+  save();
+  const capped = seconds > counted ? ` (trains rest after ${hours} hours)` : "";
+  const rate = share >= 1 ? "full rate" : share === 0.5 ? "half rate" : `${Math.round(share*100)}% of the usual rate`;
+  if(seconds >= AWAY_CARD_SECONDS) showAway(coins, `You were gone ${duration(seconds)}. Your trains kept running at ${rate}${capped}.`);
+  return `Welcome back. While you were away for ${duration(seconds)}, your trains earned ${fmt(coins)} coins at ${rate}${capped}.`;
+}
+// The away coins also come up on a card over the map, so you can't miss them (Andy, 5 Dec 2026).
+// Only after 5 minutes or more: popping up every time you glance at another tab would be a nuisance.
+const AWAY_CARD_SECONDS = 300;
+function showAway(coins, text){
+  $("awayCoins").textContent = fmt(coins);
+  $("awayText").textContent = text;
+  $("away").hidden = false;
+  $("awayOk").focus();
+}
+$("awayOk").addEventListener("click", () => { $("away").hidden = true; });
+// Hiding the tab pauses the game, so count that time as away too
+let hiddenAt = document.hidden ? Date.now() : 0; // the game can open in a background tab
+document.addEventListener("visibilitychange", () => {
+  if(document.hidden){ hiddenAt = Date.now(); save(); return; }
+  if(!hiddenAt) return;
+  const msg = welcomeBack((Date.now()-hiddenAt)/1000); hiddenAt = 0;
+  save(); // so a reload straight after can't count the same time again
+  if(msg){ say(msg); renderSide(); }
+});
+// Save on closing, unless the tab was already hidden: then the save made when it was hidden
+// holds the right "away since" time, and saving again would throw the hidden time away
+window.addEventListener("pagehide", () => { if(!document.hidden) save(); });
+
+// The golden train (gold.js)
+const goldTrain = GoldenTrain({map, SPEED, posAt, fmt, say, save, st:() => st, trains:() => trains,
+  incomeRate:() => incomeRate(), renderSide:() => renderSide()});
+
+let last = performance.now(), t0 = last, uiAt = 0, saveAt = 0;
+function frame(now){
+  const dt = Math.min(.1,(now-last)/1000); last = now;
+  headway();
+  // Every train runs and earns, but only the ones on screen are moved on the map (drawing
+  // thousands of trains you can't see slowed the game down on a big network). A train last drawn
+  // somewhere that's now on screen is moved too, so none is left standing where it was.
+  // Zoomed far out the trains are hidden, so none are moved.
+  const view = map.getBounds().pad(.1); onScreen = map.getBounds();
+  const speed = trainSpeed();
+  trains.forEach(t => { advance(t, speed*card.speedBoost(t.ln)*(t.f||1)*dt, now);
+    if(far) return;
+    const p = posAt(t.ln,t.p); if(view.contains(p) || view.contains(t.m.getLatLng())) t.m.setLatLng(p); });
+  goldTrain.move(dt);
+  if(now-uiAt > 120){ uiAt = now; tickUI(); }
+  if(now-saveAt > 5000){ saveAt = now; save(); }
+  requestAnimationFrame(frame);
+}
+
+let armed = false;
+$("reset").addEventListener("click", () => {
+  if(!armed){ armed = true; $("reset").textContent = "Click again to reset"; setTimeout(()=>{armed=false;$("reset").textContent="Reset";},3000); return; }
+  st = {owned:[], coins:0, lv:freshLevels(), lt:[0,0,0,0], bought:0, earned:0}; owned = new Set(); recent.length = 0;
+  goldTrain.end(); card.close(); tapped = hovered = null;
+  armed = false; $("reset").textContent = "Reset"; $("banner").style.display = ""; $("banner").textContent = "Pick your starting station. Any one works.";
+  save(); buildTrains(); refreshMap(); card.applyPaint(); renderSide();
+  map.flyToBounds(bounds, {...VIEW, duration:.8});
+  say("Fresh start. Click any station on the map to make it your first.");
+  if(nations.askStart()){ say("Fresh start. Pick a country to start in."); $("banner").textContent = "Pick a country to start in."; } // a map with more than one (nations.js)
+});
+// A new game picked the country to start in (nations.js): show its stations
+function chooseStart(n, name){
+  st.startNation = n; save(); refreshMap();
+  map.flyToBounds(homeBounds(), {...VIEW, duration:.8});
+  $("banner").textContent = `Pick your starting station in ${name}.`;
+  say(`Click any station in ${name} to make it your first.`);
+}
+
+// The Save to file / Load file buttons (savefile.js) and the Find a station box (search.js)
+SaveFile({$, SAVE_KEY, fmt, say, save, freeze:() => { frozen = true; }});
+StationSearch({map, S, ids, $, fmt, esc, say, visible, buyable, stationCost, owned:() => owned});
+
+// ---- Loading a save ----
+// Put each line's trains back (see save). If a line has gone (the map was rebuilt and it was renamed
+// or dropped), its bought trains are given back as coins. Saves from before trains were saved by
+// line id can't be matched up at all, so all their bought trains are given back, and the free first
+// trains come back by themselves. The refund is what those trains cost: the most recent ones bought.
+function loadTrains(){
+  const saved = st.trainsOn, lineAt = {}; LINES.forEach((ln,li) => lineAt[ln.id] = li);
+  st.lt = LINES.map(() => 0);
+  let lost = 0;
+  if(saved) Object.entries(saved).forEach(([lid,n]) => { if(lid in lineAt) st.lt[lineAt[lid]] = n; else lost += Math.max(0, n-1); });
+  else lost = st.bought || 0;
+  delete st.trainsOn;
+  // A line can't hold more trains than it has room for (owned stations on it minus 1)
+  LINES.forEach((ln,li) => { const room = ln.stops.filter(s => owned.has(s)).length - 1;
+    if(st.lt[li] > Math.max(1, room)){ lost += st.lt[li] - Math.max(1, room); st.lt[li] = Math.max(1, room); } });
+  lost = Math.min(lost, st.bought);
+  let refund = 0;
+  for(let k = 0; k < lost; k++) refund += trainPrice(st.bought-1-k);
+  st.bought -= lost; st.coins += refund;
+  return lost ? ` ${lost} train${lost>1?"s":""} couldn't stay on ${lost>1?"their lines":"its line"}, so you've had ${fmt(refund)} coins back for ${lost>1?"them":"it"}.` : "";
+}
+const trainNote = loadTrains();
+// The map has changed since this save (it grew from Greater Manchester to Great Britain): say so once
+const grown = owned.size && st.mapStations !== ids.length
+  ? `The map has grown: it now has ${ids.length.toLocaleString()} stations. Your stations, coins and carriages are all still yours.${nations.waiting()}${trainNote}`
+  : trainNote.trim();
+
+if(owned.size===1){ $("banner").textContent = "Now pick a neighbouring station."; say("Pick a neighbour for your first train."); }
+else if(owned.size>1){ $("banner").style.display="none"; say("Welcome back. Your trains kept their seats warm."); }
+buildTrains(); refreshMap(); card.applyPaint(); renderSide();
+if(nations.askStart()){ say("Pick a country to start in. You'll move on to the countries next door once it's finished."); $("banner").textContent = "Pick a country to start in."; } // nations.js
+// Coins earned while the game was closed
+{ const msg = st.savedAt ? welcomeBack((Date.now()-st.savedAt)/1000) : ""; if(msg){ say(msg); renderSide(); } }
+if(grown){ say(grown + ($("msg").textContent.startsWith("Welcome back. While") ? " " + $("msg").textContent : "")); save(); }
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

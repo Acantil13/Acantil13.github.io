@@ -1,0 +1,218 @@
+/* Line by Line's look. Moved out of index.html when that grew past 800 lines (5 Dec 2026). */
+/* VOICE: playful, tidy, like a station departures board you can grow
+   IDEA: a rail network diagram that lights up line by line as you buy stations
+   PICTURE: the live map with trains running along it, filling most of the screen
+   COLOUR and TYPE: crisp white / deep charcoal at night, four bold line colours, gold for coins and stations for sale; Overpass
+   LAYOUT: map left, control panel right; below 760px the map fills the screen and the panel is a sheet along the bottom */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#14171b);--ink:light-dark(#16191d,#eef0f2);--mute:light-dark(#5f6670,#9aa3ad);--map:light-dark(#f3f5f7,#1b1f24);--rule:light-dark(#dde1e6,#2c323a);--gold:#f2b705;--card:light-dark(#f7f8fa,#1c2026)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 330px;height:100vh;height:100dvh}
+#map{height:100%;background:var(--map)}
+.leaflet-container{background:var(--map);font-family:inherit}
+/* The Plain/Detailed map switch is a white box, so its round buttons are drawn light too */
+.leaflet-control-layers{color-scheme:light}
+.panel{border-left:1px solid var(--rule);padding:20px 20px 16px;display:flex;flex-direction:column;gap:16px;overflow-y:auto}
+.panel>*{flex-shrink:0} /* a long message makes the panel scroll instead of running into the next part */
+h1{font-size:32px;line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01em}
+.sub{color:var(--mute);font-size:14px;margin:2px 0 0}
+/* The coins stay pinned to the top of the panel when you scroll down to the lines (Andy, 5 Dec 2026).
+   The background covers whatever scrolls underneath. top is minus the panel's top padding, so it
+   pins to the very top edge with no gap for text to show through above it. */
+.coins{display:flex;align-items:baseline;gap:10px;position:sticky;top:-20px;z-index:2;background:var(--bg);padding:8px 0;margin:-8px 0;border-bottom:1px solid transparent}
+.coins.stuck{border-bottom-color:var(--rule)}
+.coins b{font-size:44px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.coins .dot{width:18px;height:18px;border-radius:50%;background:var(--gold);box-shadow:inset 0 -3px 0 rgba(0,0,0,.18);flex:none;align-self:center}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stat{background:var(--card);border-radius:10px;padding:8px 10px}
+.stat span{display:block;font-size:13px;color:var(--mute)}
+.stat b{font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* "of 2,563" under the stations you own: side by side it ran out of its box */
+.stat b small{display:block;font-size:12px;font-weight:600;color:var(--mute)}
+.msg{min-height:48px;font-size:15px;background:var(--card);border-radius:10px;padding:10px 12px}
+.ups{display:flex;flex-direction:column;gap:8px}
+.ups h2,.lines h2{font-size:16px;margin:0 0 2px}
+.up{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 12px;border:1px solid var(--rule);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.up:hover:not(:disabled){border-color:var(--gold)}
+.up:focus-visible,.reset:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.up:disabled{opacity:.5;cursor:default}
+.up small{display:block;color:var(--mute);font-size:13px}
+.up .cost{font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.up .cost::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--gold);margin-right:5px}
+.lines ul{list-style:none;margin:0;padding:0;font-size:14px}
+.lines li{display:flex;align-items:center;gap:8px;padding:3px 0}
+.lines i{width:22px;height:5px;border-radius:3px;flex:none}
+.lines li{padding:6px 0;border-bottom:1px solid var(--rule)}
+.ln{display:block}.ln small{display:block;color:var(--mute);font-size:13px}
+.addt{flex:none;margin-left:auto;font:inherit;font-size:14px;font-weight:600;min-height:40px;padding:6px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer;white-space:nowrap}
+.addt:hover:not(:disabled){border-color:var(--gold)}.addt:disabled{opacity:.5;cursor:default}.addt:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.addt .cost{font-weight:800;margin-left:4px}.addt .cost::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--gold);margin-right:4px}
+/* On its own line under the name: kept beside it, it ran under the + Train button on a narrow panel */
+.lines .done{display:block;color:#b88700;font-weight:600;font-size:13px}
+.lines em{margin-left:auto;font-style:normal;color:var(--mute);font-variant-numeric:tabular-nums}
+.foot{margin-top:auto;font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.foot .btns{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-left:auto}
+.fbtn[hidden]{display:none}
+.reset,.fbtn{font:inherit;font-size:13px;color:var(--mute);background:none;border:1px solid var(--rule);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer;white-space:nowrap}
+.lbl{background:none;border:0;box-shadow:none;padding:0 2px;font:600 12px/1.2 Overpass,sans-serif;color:var(--ink);text-shadow:0 0 3px var(--map),0 0 3px var(--map),0 0 3px var(--map)}
+.lbl::before{display:none}
+.lbl.locked{opacity:.45;font-weight:400}
+/* A station's price sits in a solid gold tag, so it reads on any part of the map. It only shows
+   while you hover over the station (Andy, 5 Dec 2026): gold dots say what's for sale, and
+   hovering says what it costs. The "hov" class is put on the label while the mouse is over it. */
+.lbl b{display:none;margin-left:5px;padding:0 6px;border-radius:6px;background:#f2b705;color:#16191d;font-weight:800;text-shadow:none;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.lbl .pays{display:none}
+.lbl.hov b,.lbl.hov .pays{display:inline-block}
+.lbl.hov{opacity:1;z-index:1000}
+/* Zoomed out on a busy map, names make it too crowded: no labels at all, except the one you're
+   hovering over (Andy, 5 Dec 2026). Zoom in to see names again. */
+.zlo .lbl:not(.hov){display:none}
+/* Further out still, just the lines: no trains, coin pop-ups or pulse (the track is drawn thinner by index.html, see TRACK) */
+.zfar .leaflet-trains-pane,.zfar .leaflet-pulse-pane,.zfar .pop{display:none}
+.lntip{font:700 13px/1.2 Overpass,sans-serif;color:#16191d;padding:3px 8px}
+.lbl .jn{color:var(--mute);font-weight:400;font-size:11px;margin-left:5px}
+.lines .undisc{color:var(--mute);font-size:13px;border-bottom:0}
+/* Tabs above the Lines list: lines still being built, and finished ones */
+.tabs{display:flex;gap:6px;margin:4px 0 4px}
+.tabs button{flex:1;font:inherit;font-size:14px;font-weight:600;min-height:38px;padding:4px 8px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--mute);cursor:pointer}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--gold);box-shadow:inset 0 -3px 0 var(--gold)}
+.tabs button:hover{color:var(--ink)}.tabs button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.pulse{animation:pulse 1.2s ease-in-out infinite}
+/* The trains' canvas covers the whole map above the stations: let clicks go through to the stations */
+.leaflet-trains-pane canvas{pointer-events:none}
+@keyframes pulse{50%{stroke-width:7px}}
+.pop{pointer-events:none;font:800 13px Overpass,sans-serif;color:#b88700;text-align:center;text-shadow:0 0 3px var(--map),0 0 3px var(--map);animation:rise .9s ease-out forwards}
+@keyframes rise{to{transform:translateY(-18px);opacity:0}}
+.banner{position:absolute;z-index:500;top:12px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:600;font-size:15px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+.mapwrap{position:relative;height:100%}
+.lbl .pays{font-weight:600;font-size:11px;margin-left:4px;padding:0 5px;border-radius:6px;background:var(--bg);color:var(--ink);text-shadow:none;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+/* Station search, bottom-left of the map */
+.find{position:absolute;z-index:600;left:12px;bottom:24px;width:240px}
+.find input{width:100%;font:inherit;font-size:15px;padding:8px 12px;min-height:40px;border:1px solid var(--rule);border-radius:10px;background:var(--bg);color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.15)}
+.find input:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+.find ul{list-style:none;margin:0 0 6px;padding:4px;background:var(--bg);border:1px solid var(--rule);border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+.find ul:empty{display:none}
+.find button{display:block;width:100%;text-align:left;font:inherit;font-size:14px;padding:6px 8px;min-height:36px;border:0;border-radius:6px;background:none;color:var(--ink);cursor:pointer}
+.find button:hover,.find button:focus-visible{background:var(--card);outline:none}
+.find button small{color:var(--mute);margin-left:6px}
+.ring{animation:ring 1s ease-in-out 3 forwards}
+/* The golden train: a big gold dot with a ring pulsing out of it */
+.gold{background:#f2b705;border:3px solid #fff;border-radius:50%;cursor:pointer;animation:goldglow 1.2s ease-out infinite}
+@keyframes goldglow{0%{box-shadow:0 0 0 0 rgba(242,183,5,.9)}100%{box-shadow:0 0 0 16px rgba(242,183,5,0)}}
+/* A line picked in the Lines panel blinks gold three times on the map */
+.flash{animation:flash .85s ease-in-out 3 forwards}
+@keyframes flash{0%,100%{stroke-opacity:0}50%{stroke-opacity:.85}}
+/* The "While you were away" card over the map */
+.away{position:absolute;z-index:600;top:50%;left:50%;transform:translate(-50%,-50%);width:min(320px,90%);background:var(--bg);color:var(--ink);border-radius:14px;padding:18px 20px;box-shadow:0 10px 30px rgba(0,0,0,.3);text-align:center}
+.away[hidden]{display:none}
+/* A tall card (picking a country) scrolls inside the map rather than running off it on a phone */
+.away{max-height:calc(100% - 24px);overflow-y:auto;overscroll-behavior:contain}
+.away h3{margin:0 0 6px;font-size:18px}
+.away p{margin:6px 0;font-size:14px;color:var(--mute)}
+.away .awayCoins{display:flex;justify-content:center;align-items:center;gap:8px;color:var(--ink);font-size:15px}
+.away .awayCoins b{font-size:34px;font-weight:800}
+.away .dot{width:16px;height:16px;border-radius:50%;background:var(--gold);display:inline-block}
+.away button{margin-top:8px;font:inherit;font-weight:700;min-height:40px;padding:6px 18px;border:0;border-radius:8px;background:var(--gold);color:#16191d;cursor:pointer}
+.lines li.row{cursor:pointer}
+/* Counties: a fold-away list with a little progress bar under each */
+.fold > summary{cursor:pointer;list-style-position:outside}
+.fold > summary h2{display:inline;font-size:16px}
+.fold > summary small{font-weight:400;color:var(--mute);font-size:13px}
+.lines .bar{display:block;height:4px;border-radius:2px;background:var(--rule);margin-top:4px}
+.lines .bar span{display:block;height:100%;border-radius:2px;background:var(--gold)}
+.lines li.row:hover{background:var(--card)}
+@keyframes ring{0%{stroke-width:8px;stroke-opacity:1}60%{stroke-width:3px;stroke-opacity:1}100%{stroke-width:2px;stroke-opacity:0}}
+/* The line card: pops up when you click a line (lines.js, Andy 7 Dec 2026). Same colours as the panel. */
+.lcardpop .leaflet-popup-content-wrapper,.lcardpop .leaflet-popup-tip{background:var(--bg);color:var(--ink);box-shadow:0 4px 18px rgba(0,0,0,.25)}
+.lcardpop .leaflet-popup-content{margin:14px 16px;font:15px/1.4 Overpass,sans-serif}
+.lcardpop a.leaflet-popup-close-button{color:var(--mute);font-size:20px;width:28px;height:28px;padding-top:4px}
+.lcard h3{margin:0 22px 8px 0;font-size:17px;line-height:1.25;display:flex;gap:8px;align-items:flex-start}
+.lcard h3 i{flex:none;width:14px;height:14px;border-radius:50%;margin-top:3px}
+.lcard dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0 0 10px;font-size:14px}
+.lcard dt{color:var(--mute)}.lcard dd{margin:0;font-variant-numeric:tabular-nums}
+.lcard .done{color:#b88700;font-weight:600;white-space:nowrap}
+.lcard .lfull{margin:0 0 8px;font-size:13px;color:var(--mute)}
+.lup{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:48px;margin:0 0 6px;padding:6px 10px;border:1px solid var(--rule);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.lup:hover:not(:disabled){border-color:var(--gold)}.lup:disabled{opacity:.5;cursor:default}.lup:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.lup small{display:block;color:var(--mute);font-size:12px}
+.lup .cost{font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.lup .cost::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--gold);margin-right:4px}
+.paint{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:13px;color:var(--mute)}
+.paint span{width:100%}
+.paint button{width:22px;height:22px;border-radius:50%;border:2px solid var(--bg);box-shadow:0 0 0 1px var(--rule);cursor:pointer;padding:0}
+.paint button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
+.paint button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.paint .orig{width:auto;height:24px;border-radius:12px;padding:0 10px;background:var(--bg);color:var(--ink);font:inherit;font-size:12px}
+/* The line whose card is open, picked out in the Lines panel (Andy, 7 Dec 2026). The margin keeps
+   it clear of the coins pinned to the top of the panel when it's scrolled into view. */
+.lines li.row.sel{background:var(--card);box-shadow:inset 4px 0 0 var(--gold);scroll-margin:70px 0 20px}
+.lines li.row{scroll-margin:70px 0 20px}
+/* The Lines list's dropdown for each country (Andy, 7 Dec 2026; linelist.js) */
+.lines li.cgroup{display:block;padding:0}
+.cgroup summary{cursor:pointer;list-style-position:outside;margin-left:18px;padding:8px 0}
+.cgroup summary b{font-size:15px}
+.cgroup summary:hover{background:var(--card)}
+.cgroup ul{margin-bottom:6px}
+.cgroup li.row:last-child{border-bottom:0}
+/* Pop-ups for a finished county (a fading banner) or country (a card): game/milestones.js */
+.toasts{position:absolute;z-index:550;top:12px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;width:max-content;max-width:90%}
+.toast{background:var(--bg);color:var(--ink);border:2px solid var(--gold);border-radius:12px;padding:8px 16px;box-shadow:0 6px 18px rgba(0,0,0,.25);text-align:center;animation:toast 5s ease forwards}
+.toast b{display:block;color:light-dark(#8a6400,var(--gold));font-size:16px}
+.toast span{font-size:14px;color:var(--mute)}
+@keyframes toast{0%{opacity:0;transform:translateY(-10px)}6%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion: reduce){@keyframes toast{0%{opacity:1}85%{opacity:1}100%{opacity:0}}}
+.milestone{border:2px solid var(--gold)}
+.milestone h3{color:light-dark(#8a6400,var(--gold))}
+.milestone .mname{font-size:24px;font-weight:800;color:var(--ink);margin:4px 0}
+/* Buy along the line's picker: how many stations a click buys (game/bulk.js) */
+.bulkpick{position:absolute;z-index:600;left:10px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;width:52px;padding:4px 0;background:var(--bg);color:var(--ink);border:2px solid var(--gold);border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,.2);user-select:none;cursor:ns-resize}
+.bulkpick[hidden]{display:none}
+.bulkpick:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.bulkpick b{font-size:22px;font-weight:800;line-height:1.1}
+.bulkpick small{font-size:11px;color:var(--mute);line-height:1.1}
+.bulkpick button{width:100%;min-height:30px;border:0;background:none;color:var(--ink);font-size:14px;cursor:pointer}
+.bulkpick button:hover:not(:disabled){color:light-dark(#8a6400,var(--gold))}
+.bulkpick button:disabled{opacity:.3;cursor:default}
+
+/* Over a border you can't cross yet: what's left to do, on hover (game/nations.js) */
+.lbl .lock{display:none;font-weight:600;font-size:11px;margin-left:5px;padding:0 6px;border-radius:6px;background:var(--bg);color:var(--mute);text-shadow:none;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.lbl.hov .lock{display:inline-block}
+/* A new game: pick a country to start in (game/nations.js) */
+.nationpick button{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%}
+.nationpick button small{font-weight:400}
+/* A boat on a ferry, a walker on a walk (game/boats.js) */
+.boat{background:none;border:0;pointer-events:none}
+.boat svg{display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+
+/* On a phone (Andy, 12 Dec 2026; game/sheet.js): the map fills the screen and the panel is a sheet
+   along the bottom. Closed, it shows the coins, the three numbers and the message (two lines of it;
+   tap it for the rest). --peek, the closed height, is measured by sheet.js. Open, it's 85% of the
+   screen (OPEN_SHARE in sheet.js) and scrolls. The grab bar at its top opens and closes it. */
+.grab{display:none}
+@media(max-width:760px){
+  body{overscroll-behavior:none}
+  .app{display:block;height:100dvh}
+  .mapwrap{height:calc(100dvh - var(--peek,220px))}
+  .panel{position:fixed;z-index:1100;left:0;right:0;bottom:0;height:var(--peek,220px);padding:0 16px 12px;gap:10px;
+    background:var(--bg);border-left:0;border-top:1px solid var(--rule);border-radius:16px 16px 0 0;
+    box-shadow:0 -6px 20px rgba(0,0,0,.18);overflow:hidden;transition:height .25s ease}
+  .panel.open{height:85dvh;overflow-y:auto;overscroll-behavior:contain}
+  .panel.dragging{transition:none}
+  .panel>div:has(>h1){display:none} /* the app's name is on its icon; the sheet keeps the room for the game */
+  .grab{display:flex;justify-content:center;align-items:center;position:sticky;top:0;z-index:3;width:calc(100% + 32px);
+    margin:0 -16px -6px;height:26px;padding:0;border:0;background:var(--bg);cursor:grab;touch-action:none}
+  .grab span{width:44px;height:5px;border-radius:3px;background:var(--rule)}
+  .grab:focus-visible{outline:3px solid var(--gold);outline-offset:-3px}
+  .coins{top:20px;padding:4px 0;margin:-4px 0}
+  .coins b{font-size:34px}
+  .stat{padding:5px 10px}
+  .stat b{font-size:16px}
+  .msg{min-height:calc(2*1.4em + 16px);padding:8px 12px;line-height:1.4;font-size:14px}
+  .panel:not(.open) .msg{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;cursor:pointer}
+  .find{bottom:40px;width:min(240px,calc(100% - 24px))}
+  /* below the zoom buttons and the map switch, which share the top edge on a narrow screen */
+  .banner{top:64px;font-size:14px;white-space:normal;width:max-content;max-width:90%;text-align:center;border-radius:14px}
+  .toasts{top:64px}
+}
