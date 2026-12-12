@@ -198,6 +198,7 @@ h1{font-size:32px;line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01e
   .panel{position:fixed;z-index:1100;left:0;right:0;bottom:0;height:var(--peek,220px);padding:0 16px 12px;gap:10px;
     background:var(--bg);border-left:0;border-top:1px solid var(--rule);border-radius:16px 16px 0 0;
     box-shadow:0 -6px 20px rgba(0,0,0,.18);overflow:hidden;transition:height .25s ease}
+  .panel:not(.open){touch-action:none} /* closed, a swipe anywhere on it is ours: sheet.js opens it */
   .panel.open{height:85dvh;overflow-y:auto;overscroll-behavior:contain}
   .panel.dragging{transition:none}
   .panel>div:has(>h1){display:none} /* the app's name is on its icon; the sheet keeps the room for the game */
