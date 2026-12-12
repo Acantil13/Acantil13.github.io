@@ -95,7 +95,10 @@ function LineCard(game){
   // ---- the card
   const box = document.createElement("div");
   box.className = "lcard";
-  const popup = L.popup({className: "lcardpop", maxWidth: 300, minWidth: 260, autoPanPadding: [20, 20]}).setContent(box);
+  // The map moves to fit the card; at the top it keeps clear of the zoom buttons and map switch
+  // (they share the top edge on a phone, Andy, 12 Dec 2026)
+  const popup = L.popup({className: "lcardpop", maxWidth: 300, minWidth: 260,
+    autoPanPaddingTopLeft: [20, 64], autoPanPaddingBottomRight: [20, 20]}).setContent(box);
   let shown = -1; // which line's card is open (its number), or -1
 
   function upRow(ln, k, info){

@@ -49,6 +49,11 @@
   // Closed, the panel never scrolls, even when the game scrolls a line into view in the list
   panel.addEventListener("scroll", () => { if(PHONE.matches && !isOpen()) panel.scrollTop = 0; });
   msg.addEventListener("click", () => { if(PHONE.matches && !isOpen()) setOpen(true); });
+  // Tapping a line in the Lines list opens its card on the map (lines.js), so the sheet slides down
+  // out of the way (Andy, 12 Dec 2026). The row's "+ train" button only buys a train: that stays.
+  document.getElementById("lines").addEventListener("click", e => {
+    if(PHONE.matches && isOpen() && e.target.closest("li.row") && !e.target.closest(".addt")) setOpen(false);
+  });
 
   // Tap the bar to open or close; drag it to pull the sheet up or push it down. While the sheet is
   // closed, a swipe up from anywhere on it opens it too (Andy, 12 Dec 2026: the bar alone was hard
