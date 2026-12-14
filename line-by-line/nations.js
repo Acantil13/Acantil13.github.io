@@ -104,7 +104,9 @@ function Nations(game){
   function waiting(){
     const s = state(), ahead = nids.filter(n => !s.started(n));
     if(nids.length === 1 || !ahead.length) return "";
-    if(s.current.length) return ` ${andList(ahead.map(name))} ${ahead.length > 1 ? "are" : "is"} over the border: finish ${andList(s.current.map(name))} first.`;
+    // (more than a few are counted, not named: the last map update brought 21 at once)
+    const who = ahead.length > 4 ? `${ahead.length} more countries` : andList(ahead.map(name));
+    if(s.current.length) return ` ${who} ${ahead.length > 1 ? "are" : "is"} over the border: finish ${andList(s.current.map(name))} first.`;
     return s.ways.length ? " " + showCard(nids.filter(s.done)) : "";
   }
 

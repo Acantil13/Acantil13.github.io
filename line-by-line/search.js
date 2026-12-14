@@ -7,16 +7,29 @@
 
 const MAX_FOUND = 6, FIND_ZOOM = 13, FIND_FLY_SECONDS = .8, RING_MS = 3200;
 
+// Letters that don't come apart into a plain letter and an accent, and what people type for them
+const PLAIN_LETTERS = {"ł":"l", "ø":"o", "đ":"d", "ð":"d", "ß":"ss", "æ":"ae", "œ":"oe", "ı":"i", "’":"'"};
+// A name in small plain letters, so typing "lodz" finds Łódź and "malmo" finds Malmö
+function plainText(name){
+  return name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[łøđðßæœı’]/g, c => PLAIN_LETTERS[c]);
+}
+
 function StationSearch(game){
   const {map, S, ids, $} = game;
   let pendingRing = null;
+  // Every station's plain name, worked out the first time it's searched, then kept
+  const plainNames = new Map();
+  const plainName = id => {
+    if(!plainNames.has(id)) plainNames.set(id, plainText(S[id][0]));
+    return plainNames.get(id);
+  };
 
   function findStations(text){
-    const q = text.trim().toLowerCase();
+    const q = plainText(text.trim());
     if(!q) return [];
-    const hits = ids.filter(id => game.visible(id) && S[id][0].toLowerCase().includes(q));
+    const hits = ids.filter(id => game.visible(id) && plainName(id).includes(q));
     // Names that start with what you typed come first, then alphabetical
-    hits.sort((a,b) => (S[b][0].toLowerCase().startsWith(q) - S[a][0].toLowerCase().startsWith(q)) || S[a][0].localeCompare(S[b][0]));
+    hits.sort((a,b) => (plainName(b).startsWith(q) - plainName(a).startsWith(q)) || S[a][0].localeCompare(S[b][0]));
     return hits.slice(0, MAX_FOUND);
   }
   function showFound(){

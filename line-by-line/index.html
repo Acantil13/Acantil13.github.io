@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <!-- ?v= makes the browser fetch the game's own files afresh after a change (it kept an old style.css
      once, 8 Dec 2026). Change it to today's date (plus a letter) whenever any of them change. -->
-<link rel="stylesheet" href="style.css?v=2026-12-12g">
+<link rel="stylesheet" href="style.css?v=2026-12-14b">
 </head>
 <body>
 <div class="app">
@@ -51,19 +51,19 @@
     </div>
   </aside>
 </div>
-<script src="app.js?v=2026-12-12g"></script>
+<script src="app.js?v=2026-12-14b"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="track.js?v=2026-12-12g"></script>
-<script src="lines.js?v=2026-12-12g"></script>
-<script src="linelist.js?v=2026-12-12g"></script>
-<script src="gold.js?v=2026-12-12g"></script>
-<script src="search.js?v=2026-12-12g"></script>
-<script src="savefile.js?v=2026-12-12g"></script>
-<script src="milestones.js?v=2026-12-12g"></script>
-<script src="bulk.js?v=2026-12-12g"></script>
-<script src="boats.js?v=2026-12-12g"></script>
-<script src="nations.js?v=2026-12-12g"></script>
-<script src="sheet.js?v=2026-12-12g"></script>
+<script src="track.js?v=2026-12-14b"></script>
+<script src="lines.js?v=2026-12-14b"></script>
+<script src="linelist.js?v=2026-12-14b"></script>
+<script src="gold.js?v=2026-12-14b"></script>
+<script src="search.js?v=2026-12-14b"></script>
+<script src="savefile.js?v=2026-12-14b"></script>
+<script src="milestones.js?v=2026-12-14b"></script>
+<script src="bulk.js?v=2026-12-14b"></script>
+<script src="boats.js?v=2026-12-14b"></script>
+<script src="nations.js?v=2026-12-14b"></script>
+<script src="sheet.js?v=2026-12-14b"></script>
 <script>
 (async () => {
 if(location.protocol === "file:") return; // see the note above the map library
@@ -181,7 +181,8 @@ const AREAS = {
 // pct (0.2 -> "20%") is in lines.js
 // A station's own county and country, as [kind, area] pairs
 const areasOf = id => Object.values(AREAS).map(k => [k, k.areas[k.of[id]]]).filter(([k,a]) => a);
-const areaBoost = id => areasOf(id).reduce((boost, [k,a]) => a.done ? boost*(1 + k.bonus) : boost, 1);
+let areaBoosts = {}; // worked out once for each station, and again after a purchase (buildTrains)
+const areaBoost = id => areaBoosts[id] ??= areasOf(id).reduce((boost, [k,a]) => a.done ? boost*(1 + k.bonus) : boost, 1);
 // What one stop at station s pays a train on line ln, with every bonus (Bigger trains: see lines.js)
 const stopPay = (s, ln) => payAt(s)*lineBoost(ln)*areaBoost(s)*card.payBoost(ln);
 // Trains are saved against each line's id ("styal-line"), not its place in the list, so they
@@ -539,12 +540,15 @@ $("ups").addEventListener("click", e => {
   if(k === "hubs") refreshMap(); // junction prices on the map change
 });
 
-let trains = [];
+// Every train, the same trains by line (line -> its trains), and each stretch with two or more of them (see headway)
+let trains = [], trainsOf = new Map(), shared = [];
 function buildTrains(){
   LINES.forEach(ln => ln.done = ln.stops.every(s => owned.has(s))); // finished lines (see LINE_BONUS)
   Object.values(AREAS).forEach(k => Object.values(k.areas).forEach(a => a.done = a.stations.every(s => owned.has(s)))); // counties and countries
-  const old = trains; trains = [];
+  areaBoosts = {};
+  const old = trains, oldOf = trainsOf; trains = []; trainsOf = new Map(); shared = [];
   LINES.forEach((ln,li) => {
+    const had = oldOf.get(ln) || [], now = [];
     // Find each stretch of owned stations next to each other on this line
     const stretches = [];
     let i = 0;
@@ -562,13 +566,13 @@ function buildTrains(){
     // junctions). The line's trains are shared out between them: stretches that already had a
     // train go first (so buying elsewhere never takes a train away), then the longest.
     const share = stretches.map(() => 0);
-    const hadTrain = ([i,j]) => old.some(t => t.ln===ln && t.p>=ln.c[i]-1 && t.p<=ln.c[j]+1) ? 1 : 0;
+    const hadTrain = ([i,j]) => had.some(t => t.p>=ln.c[i]-1 && t.p<=ln.c[j]+1) ? 1 : 0;
     const length = ([i,j]) => ln.c[j]-ln.c[i];
     const order = stretches.map((s,k) => k).sort((x,y) => (hadTrain(stretches[y]) - hadTrain(stretches[x])) || (length(stretches[y]) - length(stretches[x])));
     for(let t = 0; t < st.lt[li]; t++) share[order[t % order.length]]++;
     stretches.forEach(([i,j], k) => {
       const a = ln.c[i], b = ln.c[j], n = share[k];
-      const keep = old.filter(t => t.ln===ln && !t.used && t.p>=a-1 && t.p<=b+1).slice(0,n);
+      const keep = had.filter(t => !t.used && t.p>=a-1 && t.p<=b+1).slice(0,n);
       keep.forEach(t => { t.used = true; t.a = a; t.b = b; });
       const len = b-a, cyc = 2*len;
       const phases = keep.map(t => t.dir>0 ? t.p-a : cyc-(t.p-a));
@@ -585,8 +589,10 @@ function buildTrains(){
         const m = (kindMarker(ln.kind, posAt(ln,p)) || L.circleMarker(posAt(ln,p),{radius:4.5,color:"#fff",weight:2,fillColor:ln.col,fillOpacity:1,interactive:false,renderer:trainDraw,pane:"trains"})).addTo(map);
         keep.push({ln, a, b, p, dir: d<len?1:-1, m});
       }
-      keep.forEach(t => trains.push(t));
+      keep.forEach(t => { t.f = 1; trains.push(t); now.push(t); });
+      if(keep.length > 1 && cyc > 0) shared.push(keep);
     });
+    trainsOf.set(ln, now);
   });
   old.forEach(t => { if(!t.used) map.removeLayer(t.m); delete t.used; });
 }
@@ -610,8 +616,12 @@ function earn(id, v, now, ln){
   const pm = L.marker([S[id][1],S[id][2]],{interactive:false, icon:L.divIcon({className:"pop", html:"+"+shown, iconSize:[40,16], iconAnchor:[20,24]})}).addTo(map);
   setTimeout(() => { map.removeLayer(pm); pops--; }, 900);
 }
+// Pay for the stops a train passed between a and b (metres along the line). The first one is found by
+// halving: going through every stop for every train, every frame, was slow on a big network.
 function hits(ln,a,b,fwd,now){
-  ln.stops.forEach((s,i) => { const c = ln.c[i]; if((fwd ? c>a && c<=b : c>=a && c<b) && owned.has(s)) earn(s,stopPay(s,ln),now,ln); });
+  const c = ln.c; let i = 0, end = c.length;
+  while(i < end){ const mid = (i+end)>>1; if(c[mid] < a) i = mid+1; else end = mid; }
+  for(; i < c.length && c[i] <= b; i++) if((fwd ? c[i]>a : c[i]<b) && owned.has(ln.stops[i])) earn(ln.stops[i],stopPay(ln.stops[i],ln),now,ln);
 }
 function advance(t,delta,now){
   let guard = 0;
@@ -619,19 +629,6 @@ function advance(t,delta,now){
     if(t.dir > 0){ const step = Math.min(delta, t.b-t.p), np = t.p+step; hits(t.ln,t.p,np,true,now); t.p = np; delta -= step; if(t.p >= t.b-1e-6){ t.p = t.b; t.dir = -1; } }
     else { const step = Math.min(delta, t.p-t.a), np = t.p-step; hits(t.ln,np,t.p,false,now); t.p = np; delta -= step; if(t.p <= t.a+1e-6){ t.p = t.a; t.dir = 1; } }
   }
-}
-
-function headway(){
-  const groups = new Map();
-  // Space out trains that share a stretch (one line can have more than one stretch)
-  trains.forEach(t => { const key = t.ln.name+"|"+t.a; if(!groups.has(key)) groups.set(key, []); groups.get(key).push(t); });
-  groups.forEach(g => {
-    const cyc = 2*(g[0].b-g[0].a);
-    if(g.length < 2 || cyc <= 0){ g.forEach(t => t.f = 1); return; }
-    g.forEach(t => t.ph = t.dir>0 ? t.p-t.a : cyc-(t.p-t.a));
-    const s = [...g].sort((x,y) => x.ph-y.ph), target = cyc/g.length;
-    s.forEach((t,k) => { const gap = k+1 < s.length ? s[k+1].ph - t.ph : s[0].ph + cyc - t.ph; t.f = Math.max(.5, Math.min(1.5, 1 + .8*(gap-target)/target)); });
-  });
 }
 
 function tickUI(){
@@ -656,15 +653,16 @@ function awayHours(l){ return AWAY_MAX_HOURS + AWAY_HOURS_STEP*l; }
 // metres a second. On each round trip it stops twice at stations in the middle and once at each
 // end. Finished lines, counties and countries pay more (see stopPay). Give it a line for just that line's coins.
 function incomeRate(line){
-  let total = 0;
-  trains.forEach(t => {
-    if(line && t.ln !== line) return;
+  let total = 0, was = null, rate = 0; // trains on the same stretch, one after another in the list, make the same
+  (line ? trainsOf.get(line) || [] : trains).forEach(t => {
+    if(was && was.ln === t.ln && was.a === t.a){ total += rate; return; }
+    was = t; rate = 0;
     const roundTrip = 2*(t.b-t.a)/(trainSpeed()*card.speedBoost(t.ln));
     if(roundTrip <= 0) return;
     let perTrip = 0;
     t.ln.stops.forEach((s,i) => { const c = t.ln.c[i];
       if(owned.has(s) && c >= t.a-1 && c <= t.b+1) perTrip += stopPay(s, t.ln) * (c <= t.a+1 || c >= t.b-1 ? 1 : 2); });
-    total += perTrip/roundTrip;
+    total += rate = perTrip/roundTrip;
   });
   return total;
 }
@@ -715,16 +713,18 @@ const goldTrain = GoldenTrain({map, SPEED, posAt, fmt, say, save, st:() => st, t
 let last = performance.now(), t0 = last, uiAt = 0, saveAt = 0;
 function frame(now){
   const dt = Math.min(.1,(now-last)/1000); last = now;
-  headway();
+  headway(shared); // keeps trains on the same stretch apart (track.js)
   // Every train runs and earns, but only the ones on screen are moved on the map (drawing
   // thousands of trains you can't see slowed the game down on a big network). A train last drawn
   // somewhere that's now on screen is moved too, so none is left standing where it was.
   // Zoomed far out the trains are hidden, so none are moved.
-  const view = map.getBounds().pad(.1); onScreen = map.getBounds();
+  onScreen = map.getBounds();
+  const view = onScreen.pad(.1), south = view.getSouth(), north = view.getNorth(), west = view.getWest(), east = view.getEast();
+  const inView = (lat, lon) => lat >= south && lat <= north && lon >= west && lon <= east;
   const speed = trainSpeed();
   trains.forEach(t => { advance(t, speed*card.speedBoost(t.ln)*(t.f||1)*dt, now);
     if(far) return;
-    const p = posAt(t.ln,t.p); if(view.contains(p) || view.contains(t.m.getLatLng())) t.m.setLatLng(p); });
+    const p = posAt(t.ln,t.p), was = t.m.getLatLng(); if(inView(p[0], p[1]) || inView(was.lat, was.lng)) t.m.setLatLng(p); });
   goldTrain.move(dt);
   if(now-uiAt > 120){ uiAt = now; tickUI(); }
   if(now-saveAt > 5000){ saveAt = now; save(); }

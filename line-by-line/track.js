@@ -32,3 +32,14 @@ function slice(ln,c0,c1){
   ln.pc.forEach((d,i) => { if(d > c0 && d < c1) out.push(ln.path[i]); });
   out.push(posAt(ln,c1)); return out;
 }
+// Space out trains that share a stretch: each group is the trains on one (a line can have more than
+// one stretch). A train too close to the one in front slows down a little, one too far behind speeds up
+// (t.f: 0.5 to 1.5 times its usual speed).
+function headway(groups){
+  groups.forEach(g => {
+    const cyc = 2*(g[0].b-g[0].a);
+    g.forEach(t => t.ph = t.dir>0 ? t.p-t.a : cyc-(t.p-t.a));
+    const s = [...g].sort((x,y) => x.ph-y.ph), target = cyc/g.length;
+    s.forEach((t,k) => { const gap = k+1 < s.length ? s[k+1].ph - t.ph : s[0].ph + cyc - t.ph; t.f = Math.max(.5, Math.min(1.5, 1 + .8*(gap-target)/target)); });
+  });
+}
