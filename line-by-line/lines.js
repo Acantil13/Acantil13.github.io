@@ -14,8 +14,8 @@
 
 const LINE_UP_STEP = 0.02, LINE_UP_MAX = 5, LINE_UP_GROWTH = 1.5;
 const LINE_UPS = {
-  fast: {name: "Express", desc: lv => `Trains on this line run ${pct(LINE_UP_STEP)} faster`, now: lv => `+${pct(LINE_UP_STEP*lv)} now`},
-  big:  {name: "Bigger trains", desc: lv => `Stops on this line pay ${pct(LINE_UP_STEP)} more`, now: lv => `+${pct(LINE_UP_STEP*lv)} now`}
+  fast: {name: "Express", desc: () => `${phone.matches ? "Runs" : "Trains on this line run"} ${pct(LINE_UP_STEP)} faster`, now: lv => `+${pct(LINE_UP_STEP*lv)} now`},
+  big:  {name: "Bigger trains", desc: () => `${phone.matches ? "Pays" : "Stops on this line pay"} ${pct(LINE_UP_STEP)} more`, now: lv => `+${pct(LINE_UP_STEP*lv)} now`}
 };
 // The colours you can paint a line. None of them gold: gold means "for sale" on the map.
 const PAINTS = ["#d7263d", "#f46036", "#8ac926", "#1b998b", "#2ec4b6", "#1982c4",
@@ -27,6 +27,7 @@ const NEAR_PX = 6;
 // But never this close to a station you can see: there you're after the station, not the line
 // (Andy, 7 Dec 2026: the card kept popping up when they were buying the next station)
 const STATION_CLEAR_PX = 18;
+const phone = matchMedia("(max-width:760px)"); // the same width as style.css's phone layout
 const DRAG_PX = 5; // a press that moves further than this is a drag of the map, not a click
 const pct = x => `${Math.round(x*100)}%`;
 
@@ -83,13 +84,13 @@ function LineCard(game){
     const rate = game.incomeRate(ln), all = game.incomeRate();
     if(rate <= 0) return "Nothing yet";
     const share = all > 0 ? Math.round(rate/all*100) : 0;
-    return `${fmtRate(rate*60)} a minute${share ? ` (${share}% of your income)` : " (under 1% of your income)"}`;
+    return `${fmtRate(rate*60)} a minute (${share ? `${share}%` : "under 1%"} of ${phone.matches ? "all" : "your income"})`;
   }
   const fmtRate = n => n >= 10000 ? game.fmt(n) : Math.round(n).toLocaleString();
   function earnedLabel(){
     const s = st();
     if(!s.lineSince || s.lineAllTime) return "Earned all time";
-    return `Earned since ${new Date(s.lineSince).toLocaleDateString(undefined, {day: "numeric", month: "short"})}`;
+    return `${phone.matches ? "Since" : "Earned since"} ${new Date(s.lineSince).toLocaleDateString(undefined, {day: "numeric", month: "short"})}`;
   }
 
   // ---- the card
@@ -97,14 +98,18 @@ function LineCard(game){
   box.className = "lcard";
   // The map moves to fit the card; at the top it keeps clear of the zoom buttons and map switch
   // (they share the top edge on a phone, Andy, 12 Dec 2026)
-  const popup = L.popup({className: "lcardpop", maxWidth: 300, minWidth: 260,
-    autoPanPaddingTopLeft: [20, 64], autoPanPaddingBottomRight: [20, 20]}).setContent(box);
+  const popup = L.popup({className: "lcardpop", autoPanPaddingTopLeft: [20, 64]}).setContent(box);
+  // Smaller on a phone, where it hid most of the map (Andy, 14 Dec 2026): narrower here, shorter
+  // words (see phone.matches), and tighter in style.css. It also keeps clear of the Find a station
+  // box at the bottom there.
+  const size = () => phone.matches ? {minWidth: 244, maxWidth: 244, autoPanPaddingBottomRight: [20, 96]}
+    : {minWidth: 260, maxWidth: 300, autoPanPaddingBottomRight: [20, 20]};
   let shown = -1; // which line's card is open (its number), or -1
 
   function upRow(ln, k, info){
     const lv = level(ln, k), top = lv >= LINE_UP_MAX;
     return `<button class="lup" data-act="${k}" ${info.sg ? "" : "disabled"}><span><b>${LINE_UPS[k].name}</b>
-      <small>${LINE_UPS[k].desc(lv)} (level ${lv} of ${LINE_UP_MAX}${lv ? `, ${LINE_UPS[k].now(lv)}` : ""})</small></span>
+      <small>${LINE_UPS[k].desc()} (level ${lv} of ${LINE_UP_MAX}${lv && !phone.matches ? `, ${LINE_UPS[k].now(lv)}` : ""})</small></span>
       <span class="cost" data-cost="${k}">${top ? "Max" : game.fmt(upCost(ln, k))}</span></button>`;
   }
   function render(){
@@ -177,6 +182,7 @@ function LineCard(game){
   function open(li, at){
     map.closePopup(popup); // another line's card first, so its closing doesn't undo this one
     shown = li; render();
+    Object.assign(popup.options, size());
     popup.setLatLng(at).openOn(map);
   }
   popup.on("add", () => game.lineShown(shown));
@@ -222,12 +228,14 @@ function LineCard(game){
     if(!seen.length) return;
     const shape = game.slice(ln, ln.c[seen[0]], ln.c[seen[seen.length-1]]);
     map.flyToBounds(L.latLngBounds(shape), {...game.VIEW, duration: FLY_SECONDS});
-    setTimeout(() => {
+    // On the frame after that, once the flight's last step is done: a card opened before it was moved
+    // along with the map, under the switch at the top
+    setTimeout(() => requestAnimationFrame(() => {
       // On its own layer under the track (see the map layers in index.html), so it glows either side
       const flash = L.polyline(shape, {color: "#f2b705", weight: 14, interactive: false, className: "flash", renderer: game.flashDraw}).addTo(map);
       setTimeout(() => map.removeLayer(flash), FLASH_MS);
       open(li, shape[Math.floor(shape.length/2)]);
-    }, FLY_SECONDS*1000);
+    }), FLY_SECONDS*1000);
   }
 
   // The card's numbers after something changed elsewhere (a station or train bought)
