@@ -3,8 +3,13 @@
 // from your stations, buying the ones after it too: up to 2 at level 1, then 4, 6, 8 and 10 (Andy's
 // pick), as far as your coins go. Stations bought together are 2% cheaper a level (up to 10% off).
 // Europe brought 3 more levels (Andy's pick, 11 Dec 2026): 12, 14 and 16 a click, up to 16% off.
-// The run stops at the end of the line, at a station you already own, and before a junction:
-// junctions cost more, and they're where you choose which way to go next.
+// The run stops at the end of the line, at a station you already own, and before a junction where
+// the track splits: that's where you choose which way to go next. It also stops before a station on
+// a line you haven't found yet, so finding a line stays your own click. Where two lines share the
+// same track for a while (every station on both, the track not splitting), the run carries on
+// along them (Andy, 15 Dec 2026). Those stations still cost junction prices.
+// A line that skips a station on the shared stretch (an express, say) makes the track look split
+// there (three or more neighbouring stations), so the run stops at it.
 // It's priced so its first 5 levels come in over the whole of Great Britain (about 100 to 1,700
 // stations in tools/simulate.py); levels 6 to 8 have prices of their own (7.5M, 13.5M and 24.3M, see UPS
 // in index.html), since stations past Great Britain cost less, so they spread over Europe.
@@ -19,7 +24,7 @@ const BULK_PER_LEVEL = 2;  // stations a click: 2 x level (just the one at level
 const BULK_STEP = 0.02;    // 2% off a level, on every station in a run of two or more
 
 function BulkBuy(game){
-  const {LINES, linesOf, $} = game;
+  const {LINES, linesOf, adj, $} = game;
   const limit = () => Math.max(1, BULK_PER_LEVEL*game.level());
   const chosen = () => Math.min(limit(), game.pick() || limit()); // how many a click buys now
   const discount = n => n > 1 ? BULK_STEP*game.level() : 0; // a run of n stations
@@ -30,9 +35,11 @@ function BulkBuy(game){
     const dir = owned.has(ln.stops[k-1]) ? 1 : owned.has(ln.stops[k+1]) ? -1 : 0;
     const out = [id];
     if(!dir) return out;
+    const found = l => LINES[l].stops.some(s => owned.has(s));
+    const stopBefore = s => adj[s].size > 2 || !linesOf[s].every(found); // the track splits, or a new line
     for(let j = k+dir; out.length < chosen() && j >= 0 && j < ln.stops.length; j += dir){
       const s = ln.stops[j];
-      if(owned.has(s) || out.includes(s) || linesOf[s].length > 1 || !game.open(s)) break; // yours, a loop, a junction, or over a border (nations.js)
+      if(owned.has(s) || out.includes(s) || stopBefore(s) || !game.open(s)) break; // yours, a loop, a junction, or over a border (nations.js)
       out.push(s);
     }
     return out;
