@@ -166,6 +166,10 @@ h1{font-size:32px;line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01e
 .milestone{border:2px solid var(--gold)}
 .milestone h3{color:light-dark(#8a6400,var(--gold))}
 .milestone .mname{font-size:24px;font-weight:800;color:var(--ink);margin:4px 0}
+/* On a touch screen, the Buy button for the station tapped first (game/taps.js), above the search box */
+.buybtn{position:absolute;z-index:650;left:50%;bottom:92px;transform:translateX(-50%);max-width:calc(100% - 24px);min-height:44px;padding:8px 18px;border:2px solid #7a5a00;border-radius:22px;background:var(--gold);color:#16191d;font:inherit;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
+.buybtn[hidden]{display:none}
+.buybtn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 /* Buy along the line's picker: how many stations a click buys (game/bulk.js) */
 .bulkpick{position:absolute;z-index:600;left:10px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;width:52px;padding:4px 0;background:var(--bg);color:var(--ink);border:2px solid var(--gold);border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,.2);user-select:none;cursor:ns-resize}
 .bulkpick[hidden]{display:none}

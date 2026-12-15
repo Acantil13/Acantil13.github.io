@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <!-- ?v= makes the browser fetch the game's own files afresh after a change (it kept an old style.css
      once, 8 Dec 2026). Change it to today's date (plus a letter) whenever any of them change. -->
-<link rel="stylesheet" href="style.css?v=2026-12-14f">
+<link rel="stylesheet" href="style.css?v=2026-12-15a">
 </head>
 <body>
 <div class="app">
@@ -51,19 +51,20 @@
     </div>
   </aside>
 </div>
-<script src="app.js?v=2026-12-14f"></script>
+<script src="app.js?v=2026-12-15a"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="track.js?v=2026-12-14f"></script>
-<script src="lines.js?v=2026-12-14f"></script>
-<script src="linelist.js?v=2026-12-14f"></script>
-<script src="gold.js?v=2026-12-14f"></script>
-<script src="search.js?v=2026-12-14f"></script>
-<script src="savefile.js?v=2026-12-14f"></script>
-<script src="milestones.js?v=2026-12-14f"></script>
-<script src="bulk.js?v=2026-12-14f"></script>
-<script src="boats.js?v=2026-12-14f"></script>
-<script src="nations.js?v=2026-12-14f"></script>
-<script src="sheet.js?v=2026-12-14f"></script>
+<script src="track.js?v=2026-12-15a"></script>
+<script src="lines.js?v=2026-12-15a"></script>
+<script src="linelist.js?v=2026-12-15a"></script>
+<script src="gold.js?v=2026-12-15a"></script>
+<script src="search.js?v=2026-12-15a"></script>
+<script src="savefile.js?v=2026-12-15a"></script>
+<script src="milestones.js?v=2026-12-15a"></script>
+<script src="bulk.js?v=2026-12-15a"></script>
+<script src="boats.js?v=2026-12-15a"></script>
+<script src="nations.js?v=2026-12-15a"></script>
+<script src="sheet.js?v=2026-12-15a"></script>
+<script src="taps.js?v=2026-12-15a"></script>
 <script>
 (async () => {
 if(location.protocol === "file:") return; // see the note above the map library
@@ -406,7 +407,9 @@ function refreshMap(){
 }
 
 const NO_HOVER = matchMedia("(hover: none)").matches; // a touch screen with no mouse
-let tapped = null; // on a touch screen: the station tapped once, waiting for a second tap to buy
+let tapped = null; // on a touch screen: the station tapped once, waiting for a second tap (or its Buy button) to buy
+const taps = Taps({map, S, mk, touch:NO_HOVER, forSale:id => buyable(id), tap:id => clickStation(id), untap:() => untap()}); // easier taps (taps.js)
+function untap(){ taps.offer(null); if(tapped){ const was = tapped; tapped = null; hoverLabel(was, false); } }
 function clickStation(id){
   const name = S[id][0];
   if(!visible(id)) return;
@@ -422,9 +425,9 @@ function clickStation(id){
     const was = tapped; tapped = id; // change it first: a label stays picked out while its station is "tapped"
     if(was) hoverLabel(was, false);
     hoverLabel(id, true);
-    say(`${name} costs ${fmt(cost)} and pays ${payAt(id)} per train. Tap it again to buy it.`); return;
+    say(`${name} costs ${fmt(cost)} and pays ${payAt(id)} per train. Tap it again or press Buy to buy it.`); taps.offer(id, `Buy ${name} for ${fmt(cost)}`); return;
   }
-  if(tapped){ const was = tapped; tapped = null; hoverLabel(was, false); }
+  untap();
   if(st.coins < cost){ say(`${name} costs ${fmt(cost)} and would pay ${payAt(id)} per train. You need ${fmt(cost-st.coins)} more coins.`); return; }
   const buy = bulk.run(id); // with the Buy along the line upgrade, the stations after it too (bulk.js)
   const nationsDone = nations.doneNow(); // to spot a whole country just finished (nations.js)
@@ -735,7 +738,7 @@ let armed = false;
 $("reset").addEventListener("click", () => {
   if(!armed){ armed = true; $("reset").textContent = "Click again to reset"; setTimeout(()=>{armed=false;$("reset").textContent="Reset";},3000); return; }
   st = {owned:[], coins:0, lv:freshLevels(), lt:[0,0,0,0], bought:0, earned:0}; owned = new Set(); recent.length = 0;
-  goldTrain.end(); card.close(); tapped = hovered = null;
+  goldTrain.end(); card.close(); untap(); hovered = null;
   armed = false; $("reset").textContent = "Reset"; $("banner").style.display = ""; $("banner").textContent = "Pick your starting station. Any one works.";
   save(); buildTrains(); refreshMap(); card.applyPaint(); renderSide();
   map.flyToBounds(bounds, {...VIEW, duration:.8});
