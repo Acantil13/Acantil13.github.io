@@ -57,5 +57,15 @@ function LineList(game){
     $("linesBox").open = true;
     countriesOf[li].forEach(cid => { chosen[cid] = true; });
   }
-  return {render, reveal};
+  // Run fn (which redraws the list), then scroll the panel so row is back where it was under your
+  // finger: the message above the list can change size as it's redrawn (Andy, 16 Dec 2026). A line
+  // that crosses a border shows under more than one country, so find it in the same country again.
+  function keepPlace(row, fn){
+    const panel = $("lines").closest(".panel"), top = row.getBoundingClientRect().top;
+    const sel = `li.row[data-li="${row.dataset.li}"]`, cid = row.closest("details[data-country]")?.dataset.country;
+    fn();
+    const now = (cid && $("lines").querySelector(`details[data-country="${cid}"] ${sel}`)) || $("lines").querySelector(sel);
+    if(now && panel) panel.scrollTop += now.getBoundingClientRect().top - top;
+  }
+  return {render, reveal, keepPlace};
 }

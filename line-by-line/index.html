@@ -9,9 +9,8 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
-<!-- ?v= makes the browser fetch the game's own files afresh after a change (it kept an old style.css
-     once, 8 Dec 2026). Change it to today's date (plus a letter) whenever any of them change. -->
-<link rel="stylesheet" href="style.css?v=2026-12-15b">
+<!-- ?v= makes the browser fetch the game's own files afresh after a change (it kept an old style.css once, 8 Dec 2026). Change it to today's date (plus a letter) whenever any of them change. -->
+<link rel="stylesheet" href="style.css?v=2026-12-16b">
 </head>
 <body>
 <div class="app">
@@ -51,20 +50,21 @@
     </div>
   </aside>
 </div>
-<script src="app.js?v=2026-12-15b"></script>
+<script src="app.js?v=2026-12-16b"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="track.js?v=2026-12-15b"></script>
-<script src="lines.js?v=2026-12-15b"></script>
-<script src="linelist.js?v=2026-12-15b"></script>
-<script src="gold.js?v=2026-12-15b"></script>
-<script src="search.js?v=2026-12-15b"></script>
-<script src="savefile.js?v=2026-12-15b"></script>
-<script src="milestones.js?v=2026-12-15b"></script>
-<script src="bulk.js?v=2026-12-15b"></script>
-<script src="boats.js?v=2026-12-15b"></script>
-<script src="nations.js?v=2026-12-15b"></script>
-<script src="sheet.js?v=2026-12-15b"></script>
-<script src="taps.js?v=2026-12-15b"></script>
+<script src="track.js?v=2026-12-16b"></script>
+<script src="lines.js?v=2026-12-16b"></script>
+<script src="linelist.js?v=2026-12-16b"></script>
+<script src="gold.js?v=2026-12-16b"></script>
+<script src="search.js?v=2026-12-16b"></script>
+<script src="savefile.js?v=2026-12-16b"></script>
+<script src="milestones.js?v=2026-12-16b"></script>
+<script src="bulk.js?v=2026-12-16b"></script>
+<script src="boats.js?v=2026-12-16b"></script>
+<script src="nations.js?v=2026-12-16b"></script>
+<script src="sheet.js?v=2026-12-16b"></script>
+<script src="taps.js?v=2026-12-16b"></script>
+<script src="fun.js?v=2026-12-16b"></script><script src="spotter.js?v=2026-12-16b"></script><script src="nextstop.js?v=2026-12-16b"></script><script src="parcels.js?v=2026-12-16b"></script>
 <script>
 (async () => {
 if(location.protocol === "file:") return; // see the note above the map library
@@ -185,7 +185,7 @@ const areasOf = id => Object.values(AREAS).map(k => [k, k.areas[k.of[id]]]).filt
 let areaBoosts = {}; // worked out once for each station, and again after a purchase (buildTrains)
 const areaBoost = id => areaBoosts[id] ??= areasOf(id).reduce((boost, [k,a]) => a.done ? boost*(1 + k.bonus) : boost, 1);
 // What one stop at station s pays a train on line ln, with every bonus (Bigger trains: see lines.js)
-const stopPay = (s, ln) => payAt(s)*lineBoost(ln)*areaBoost(s)*card.payBoost(ln);
+const stopPay = (s, ln) => payAt(s)*lineBoost(ln)*areaBoost(s)*card.payBoost(ln)*fun.boost(); // fun: full notebook pages (spotter.js)
 // Trains are saved against each line's id ("styal-line"), not its place in the list, so they
 // stay on the right lines when the map is rebuilt and the lines come in a different order.
 let frozen = false; // set while a loaded save file takes over, so nothing writes over it (see savefile.js)
@@ -513,9 +513,9 @@ $("ltabs").addEventListener("click", e => {
   linesTab = b.dataset.tab; renderSide();
 });
 $("lines").addEventListener("click", e => {
-  const b = e.target.closest(".addt");
-  if(b) buyTrain(+b.dataset.li);
-  else { const row = e.target.closest("li.row"); if(row) card.showLine(+row.dataset.li); } // see lines.js
+  const b = e.target.closest(".addt"), row = e.target.closest("li.row");
+  if(b) lineList.keepPlace(row, () => buyTrain(+b.dataset.li)); // the row stays under your finger
+  else if(row) card.showLine(+row.dataset.li); // see lines.js
 });
 // A line's card opened (li) or closed (-1): pick the line out in the Lines panel, on the right
 // tab and scrolled into view, while its card is open (Andy, 7 Dec 2026)
@@ -709,9 +709,11 @@ document.addEventListener("visibilitychange", () => {
 // holds the right "away since" time, and saving again would throw the hidden time away
 window.addEventListener("pagehide", () => { if(!document.hidden) save(); });
 
-// The golden train (gold.js)
+// The golden train (gold.js) and the mini games: spotting special trains, Next Stop and parcels (fun.js)
 const goldTrain = GoldenTrain({map, SPEED, posAt, fmt, say, save, st:() => st, trains:() => trains,
   incomeRate:() => incomeRate(), renderSide:() => renderSide()});
+const fun = Fun({map, $, S, LINES, linesOf, adj, posAt, fmt, esc, say, save, basePay, st:() => st, owned:() => owned, trains:() => trains,
+  speed:() => trainSpeed(), incomeRate:() => incomeRate(), renderSide:() => renderSide()});
 
 let last = performance.now(), t0 = last, uiAt = 0, saveAt = 0;
 function frame(now){
@@ -728,7 +730,7 @@ function frame(now){
   trains.forEach(t => { advance(t, speed*card.speedBoost(t.ln)*(t.f||1)*dt, now);
     if(far) return;
     const p = posAt(t.ln,t.p), was = t.m.getLatLng(); if(inView(p[0], p[1]) || inView(was.lat, was.lng)) t.m.setLatLng(p); });
-  goldTrain.move(dt);
+  goldTrain.move(dt); fun.move(dt);
   if(now-uiAt > 120){ uiAt = now; tickUI(); }
   if(now-saveAt > 5000){ saveAt = now; save(); }
   requestAnimationFrame(frame);
@@ -738,7 +740,7 @@ let armed = false;
 $("reset").addEventListener("click", () => {
   if(!armed){ armed = true; $("reset").textContent = "Click again to reset"; setTimeout(()=>{armed=false;$("reset").textContent="Reset";},3000); return; }
   st = {owned:[], coins:0, lv:freshLevels(), lt:[0,0,0,0], bought:0, earned:0}; owned = new Set(); recent.length = 0;
-  goldTrain.end(); card.close(); untap(); hovered = null;
+  goldTrain.end(); fun.end(); card.close(); untap(); hovered = null;
   armed = false; $("reset").textContent = "Reset"; $("banner").style.display = ""; $("banner").textContent = "Pick your starting station. Any one works.";
   save(); buildTrains(); refreshMap(); card.applyPaint(); renderSide();
   map.flyToBounds(bounds, {...VIEW, duration:.8});

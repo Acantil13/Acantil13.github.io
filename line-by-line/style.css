@@ -46,12 +46,16 @@ h1{font-size:32px;line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01e
 .lines i{width:22px;height:5px;border-radius:3px;flex:none}
 .lines li{padding:6px 0;border-bottom:1px solid var(--rule)}
 .ln{display:block}.ln small{display:block;color:var(--mute);font-size:13px}
-.addt{flex:none;margin-left:auto;font:inherit;font-size:14px;font-weight:600;min-height:40px;padding:6px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer;white-space:nowrap}
+/* + Train: always the same width (--addt), with its price on a line of its own, so a new price never
+   changes how the line names beside it wrap. Otherwise each train bought moved the whole list and the
+   next tap landed on a different line (Andy, 16 Dec 2026). "Full" takes the same room. */
+.lines{--addt:84px;--addth:42px}
+.addt{flex:none;margin-left:auto;box-sizing:border-box;width:var(--addt);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font:inherit;font-size:14px;font-weight:600;line-height:1.15;height:var(--addth);padding:4px 6px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer;white-space:nowrap}
 .addt:hover:not(:disabled){border-color:var(--gold)}.addt:disabled{opacity:.5;cursor:default}.addt:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-.addt .cost{font-weight:800;margin-left:4px}.addt .cost::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--gold);margin-right:4px}
+.addt .cost{font-weight:800;font-size:13px;font-variant-numeric:tabular-nums}.addt .cost::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--gold);margin-right:4px}
 /* On its own line under the name: kept beside it, it ran under the + Train button on a narrow panel */
 .lines .done{display:block;color:#b88700;font-weight:600;font-size:13px}
-.lines em{margin-left:auto;font-style:normal;color:var(--mute);font-variant-numeric:tabular-nums}
+.lines em{flex:none;width:var(--addt);line-height:var(--addth);text-align:center;margin-left:auto;font-style:normal;color:var(--mute);font-variant-numeric:tabular-nums}
 .foot{margin-top:auto;font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
 .foot .btns{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-left:auto}
 .fbtn[hidden]{display:none}
@@ -189,6 +193,67 @@ h1{font-size:32px;line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01e
 /* A boat on a ferry, a walker on a walk (game/boats.js) */
 .boat{background:none;border:0;pointer-events:none}
 .boat svg{display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+
+/* The mini games (game/fun.js): three round buttons under the zoom buttons, and their card */
+.funbar{display:flex;flex-direction:column;gap:6px;clear:both}
+.funbar[hidden]{display:none}
+.funbtn{position:relative;width:40px;height:40px;padding:8px;border:2px solid rgba(0,0,0,.2);border-radius:50%;background:#fff;color:#16191d;cursor:pointer;background-clip:padding-box}
+.funbtn svg{display:block;width:100%;height:100%}
+.funbtn:hover{border-color:var(--gold)}
+.funbtn:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.funbtn .badge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--gold);color:#16191d;border:2px solid #fff;font:800 11px/14px Overpass,sans-serif;text-align:center}
+.funbtn .badge.dot{min-width:14px;width:14px;height:14px;padding:0;animation:goldglow 1.6s ease-out infinite}
+.funbtn .badge[hidden]{display:none}
+.funcard{width:min(420px,92%);text-align:left;z-index:1001} /* over the map's own buttons (z-index 1000), which a tall card reaches on a phone */
+.funcard h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.funcard h3 small,.funcard h4 small{font-size:13px;font-weight:400;color:var(--mute)}
+.funcard h4{margin:14px 0 6px;font-size:15px;display:flex;justify-content:space-between;align-items:baseline}
+.funcard .mname{font-size:22px;font-weight:800;color:var(--ink);margin:4px 0;text-align:center}
+.funcard .awayCoins{margin:8px 0}
+.funcard .cardbtns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.funcard .cardbtns button[data-close],.funcard>button[data-close]{background:var(--card);color:var(--ink);border:1px solid var(--rule)}
+.funcard>button{display:block;margin:10px auto 0}
+/* Next Stop's question and its four answers */
+.funcard .q{font-size:16px;color:var(--ink);margin:10px 0}
+.opts{display:grid;gap:6px}
+.funcard .opt{margin:0;width:100%;min-height:44px;text-align:left;font-weight:600;background:var(--bg);color:var(--ink);border:1px solid var(--rule)}
+.funcard .opt:hover:not(:disabled){border-color:var(--gold)}
+.funcard .opt:disabled{cursor:default}
+.funcard .opt.ok{background:#2e9e5b;border-color:#2e9e5b;color:#fff}
+.funcard .opt.no{background:#c8414b;border-color:#c8414b;color:#fff}
+.funcard .why{color:var(--ink)}
+.funcard .why.ok b{color:#2e9e5b}.funcard .why.no b{color:#c8414b}
+.qdots{display:flex;gap:6px;margin:4px 0}
+.qdots span{width:22px;height:6px;border-radius:3px;background:var(--rule)}
+.qdots .now{background:var(--gold)}.qdots .ok{background:#2e9e5b}.qdots .no{background:#c8414b}
+/* The notebook (game/spotter.js) */
+.spotpic{display:flex;justify-content:center;margin:12px 0 2px}
+.rar{text-align:center;font-weight:700;font-size:12px!important;text-transform:uppercase;letter-spacing:.06em}
+.rar.uncommon{color:#2f7fc1!important}.rar.rare{color:#b06ad1!important}
+.pagefull{color:light-dark(#8a6400,var(--gold))!important;font-weight:700}
+.spots{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.spots li{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;background:var(--card);border-radius:10px;text-align:center;font-size:13px;line-height:1.2}
+.spots li small{color:var(--mute);font-size:11.5px}
+.spots li.unseen b{color:var(--mute)}
+/* A special train on the map: bobs gently, with a white glow so it stands out */
+.spot{background:none;border:0;cursor:pointer}
+.spot svg{display:block;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 4px rgba(255,255,255,.9)) drop-shadow(0 1px 2px rgba(0,0,0,.4));animation:spotbob .9s ease-in-out infinite}
+@keyframes spotbob{50%{transform:translateY(-2px)}}
+.puff{animation:puff 1.4s ease-out infinite}
+@keyframes puff{0%{opacity:0;transform:translate(1px,2px)}30%{opacity:1}100%{opacity:0;transform:translate(-3px,-3px)}}
+/* A parcel at a station, and one on its way with its destination beside it (game/parcels.js) */
+/* (the hop is on the picture inside: Leaflet places the marker itself with a transform) */
+.parcel{background:none;border:0;cursor:pointer}
+.parcel svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4));animation:parcelhop 2.4s ease-in-out infinite}
+.parcel span{position:absolute;left:22px;top:1px;white-space:nowrap;font:700 11px/16px Overpass,sans-serif;padding:0 6px;border-radius:6px;background:#c08a4a;color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+@keyframes parcelhop{0%,80%,100%{transform:none}88%{transform:translateY(-4px)}}
+.parcelpop{white-space:nowrap;font-size:14px}
+.plist{list-style:none;margin:8px 0;padding:0}
+.plist li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--rule);font-size:14px}
+.plist li b{display:block;color:var(--ink)}.plist li small{color:var(--mute)}
+.plist button{margin:0;flex:none}
+.funcard .plist .pshow{flex:1;margin:0;padding:2px 4px;min-height:0;text-align:left;font-weight:400;background:none;color:inherit;border-radius:6px}
+.funcard .plist .pshow:hover{background:var(--card)}
 
 /* On a phone (Andy, 12 Dec 2026; game/sheet.js): the map fills the screen and the panel is a sheet
    along the bottom. Closed, it shows the coins, the three numbers and the message (two lines of it;
